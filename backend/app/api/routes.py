@@ -271,11 +271,9 @@ async def analyze_file(file: UploadFile = File(...)):
     )
 
     try:
-        # зберігаємо файл
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        # читаємо текст
         if file.filename.endswith(".docx"):
             text = file_reader_service.read_docx(temp_path)
         else:
@@ -291,7 +289,6 @@ async def analyze_file(file: UploadFile = File(...)):
         # spellcheck
         corrected_text, mistakes = spell_service.get_detailed_stats(text)
 
-        # summary
         summary = await ai_service.describe_text(text)
 
         return FileAnalysisResponse(

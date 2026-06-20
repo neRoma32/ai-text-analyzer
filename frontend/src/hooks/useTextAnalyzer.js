@@ -28,16 +28,16 @@ export const useTextAnalyzer = () => {
     }
   };
   const [isLoading, setIsLoading] = useState(false);
-  
+
   const [selectedMode, setSelectedMode] = useState('analyze');
   const [outputLang, setOutputLang] = useState('en');
 
   const [mistakes, setMistakes] = useState([]);
   const [ignoredMistakes, setIgnoredMistakes] = useState([]);
-  
+
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState(null);
-  const [assistantResult, setAssistantResult] = useState(null); 
+  const [assistantResult, setAssistantResult] = useState(null);
   const [isAssistantLoading, setIsAssistantLoading] = useState(false);
   const [currentTitle, setCurrentTitle] = useState(null);
 
@@ -93,7 +93,7 @@ export const useTextAnalyzer = () => {
     setMistakes(item.mistakes || []);
     setIgnoredMistakes([]);
     setCurrentTitle(item.title || null);
-    
+
     if (item.assistantResult) {
       setIsAssistantOpen(true);
       setAssistantResult(item.assistantResult);
@@ -135,11 +135,11 @@ export const useTextAnalyzer = () => {
         const data = await api.translate(inputText, outputLang);
         finalOutput = data.processed_text;
         setOutputText(finalOutput);
-        
+
         if (data.corrected_text && data.corrected_text !== inputText) {
           setInputText(data.corrected_text);
         }
-        
+
         // Save to history
         addHistoryItem({
           mode: 'translate',
@@ -163,7 +163,7 @@ export const useTextAnalyzer = () => {
       const data = await actionFunction(outputText);
       const newOutput = data.processed_text;
       setOutputText(newOutput);
-      
+
       addHistoryItem({
         mode: selectedMode,
         actionLabel: actionLabel,
@@ -193,7 +193,7 @@ export const useTextAnalyzer = () => {
       const data = await api.describeText(inputText);
       const result = { type: 'describe', text: data.processed_text };
       setAssistantResult(result);
-      
+
       addHistoryItem({
         mode: selectedMode,
         actionLabel: '📄 Короткий опис',
@@ -224,7 +224,7 @@ export const useTextAnalyzer = () => {
       const data = await api.getKeywords(inputText);
       const result = { type: 'keywords', text: data.processed_text };
       setAssistantResult(result);
-      
+
       addHistoryItem({
         mode: selectedMode,
         actionLabel: '🔑 Ключові слова',
@@ -253,9 +253,9 @@ export const useTextAnalyzer = () => {
     try {
       const data = await api.checkGrammar(inputText);
       const newOutput = data.result.style_improved;
-      
+
       setLastInputText(inputText);
-      
+
       addHistoryItem({
         mode: selectedMode,
         actionLabel: '📝 Оригінал до покращення',
@@ -272,7 +272,7 @@ export const useTextAnalyzer = () => {
       } else {
         setOutputText(newOutput);
       }
-      
+
       addHistoryItem({
         mode: selectedMode,
         actionLabel: '✨ Покращення',
@@ -302,7 +302,7 @@ export const useTextAnalyzer = () => {
       return;
     }
     setLastInputText(inputText);
-    
+
     addHistoryItem({
       mode: selectedMode,
       actionLabel: `📝 Оригінал до ${actionLabel.toLowerCase()}`,
@@ -319,7 +319,7 @@ export const useTextAnalyzer = () => {
       const data = await actionFunction(inputText);
       const newInputText = data.processed_text;
       setInputText(newInputText);
-      
+
       addHistoryItem({
         mode: selectedMode,
         actionLabel: actionLabel,
@@ -384,7 +384,7 @@ export const useTextAnalyzer = () => {
           const data = await api.translate(inputText, outputLang);
           const finalOutput = data.processed_text;
           setOutputText(finalOutput);
-          
+
           if (data.corrected_text && data.corrected_text !== inputText) {
             setInputText(data.corrected_text);
           }
@@ -394,7 +394,7 @@ export const useTextAnalyzer = () => {
             const finalInput = data.corrected_text || inputText;
             const translateHistory = historyRef.current.filter(h => h.mode === 'translate');
             const lastTranslate = translateHistory[0];
-            
+
             // Запобігаємо дублям
             if (!lastTranslate || lastTranslate.inputText !== finalInput) {
               addHistoryItem({
@@ -423,7 +423,7 @@ export const useTextAnalyzer = () => {
     setSelectedMode('analyze');
     const fileType = file.name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf';
     setUploadedFile({ name: file.name, type: fileType, file });
-    
+
     // Auto-detect mobile screens to default to Text View
     const isMobile = window.innerWidth < 768;
     setViewMode(isMobile ? 'text' : 'document');
@@ -431,7 +431,7 @@ export const useTextAnalyzer = () => {
 
     try {
       const data = await api.analyzeFile(file);
-      
+
       // If the upload was cancelled or replaced in the meantime, abort state updates
       if (!uploadedFileRef.current || uploadedFileRef.current.name !== file.name) {
         return;
@@ -463,17 +463,17 @@ export const useTextAnalyzer = () => {
     const { offset, length } = mistake;
     const newText = inputText.substring(0, offset) + suggestion + inputText.substring(offset + length);
     setInputText(newText);
-    
+
     const lengthDifference = suggestion.length - length;
-    
-    setMistakes((prev) => 
+
+    setMistakes((prev) =>
       prev
         .filter(m => m.offset !== mistake.offset)
         .map(m => {
           if (m.offset > mistake.offset) {
             return { ...m, offset: m.offset + lengthDifference };
           }
-          return m; 
+          return m;
         })
     );
   };

@@ -1,8 +1,25 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// https://vite.dev/config/
-// Added comment to force Vite restart to pick up Tailwind CSS
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'show-custom-host',
+      configureServer(server) {
+        server.httpServer?.once('listening', () => {
+          setTimeout(() => {
+            const port = server.config.server.port || 5173;
+            console.log(`  ➜  Custom: \x1b[36mhttp://text-analyzer.local:${port}/\x1b[0m`);
+          }, 50); 
+        })
+      }
+    }
+  ],
+  server: {
+
+    host: true, 
+    port: 5173, 
+    allowedHosts: ['text-analyzer.local']
+  }
 })

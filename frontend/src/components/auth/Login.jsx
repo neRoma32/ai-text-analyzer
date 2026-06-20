@@ -74,7 +74,7 @@ export const Login = () => {
             <Wand2 className="w-6 h-6 animate-pulse" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight">Вхід в систему</h1>
-          <p className="text-sm text-textMuted mt-1">AI Text Analyzer SaaS</p>
+          <p className="text-sm text-textMuted mt-1">AI Text Analyzer</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
