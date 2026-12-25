@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Специфікація: Перевірка документів за методичкою (Guidelines Compliance Checker)</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Mermaid CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true, 
+            theme: 'default',
+            securityLevel: 'loose',
+            sequence: { showSequenceNumbers: true, useMaxWidth: true }
+        });
+    </script>
+    
+    <style>
+        :root {
+            --primary: #4F46E5;
+            --primary-light: #6366F1;
+            --primary-subtle: #EEF2FF;
+            --secondary: #0F172A;
+            --bg-page: #F8FAFC;
+            --bg-card: #FFFFFF;
+            --text-main: #334155;
+            --text-dark: #0F172A;
+            --text-muted: #64748B;
+            --border: #E2E8F0;
+            --border-highlight: #CBD5E1;
+            --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.05);
+            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+            --shadow-lg: 0 10px 25px -3px rgb(0 0 0 / 0.07), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+            
+            --note-bg: #EFF6FF;
+            --note-border: #3B82F6;
+            --note-text: #1E40AF;
+            
+            --tip-bg: #ECFDF5;
+            --tip-border: #10B981;
+            --tip-text: #065F46;
+            
+            --warn-bg: #FFFBEB;
+            --warn-border: #F59E0B;
+            --warn-text: #92400E;
+            
+            --danger-bg: #FEF2F2;
+            --danger-border: #EF4444;
+            --danger-text: #991B1B;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            margin: 0;
+            padding: 0;
+            line-height: 1.7;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .wrapper {
+            max-width: 1040px;
+            margin: 3rem auto;
+            padding: 3.5rem;
+            background: var(--bg-card);
+            border-radius: 28px;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid var(--border);
+            position: relative;
+        }
+
+        /* Typography */
+        h1, h2, h3, h4 {
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-dark);
+            font-weight: 700;
+            line-height: 1.3;
+        }
+
+        h1 {
+            font-size: 2.4rem;
+            text-align: center;
+            background: linear-gradient(135deg, #3730A3 0%, #4F46E5 50%, #818CF8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-top: 0;
+            margin-bottom: 1rem;
+            padding-bottom: 1.25rem;
+            border-bottom: 2px solid var(--border);
+        }
+
+        .subtitle {
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 1.05rem;
+            margin-bottom: 2.5rem;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        h2 {
+            font-size: 1.7rem;
+            border-bottom: 2px solid var(--border);
+            padding-bottom: 0.6rem;
+            margin-top: 3.5rem;
+            margin-bottom: 1.25rem;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        h3 {
+            font-size: 1.3rem;
+            color: var(--primary);
+            margin-top: 2rem;
+            margin-bottom: 0.75rem;
+        }
+
+        h4 {
+            font-size: 1.1rem;
+            margin-top: 1.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        p {
+            margin-top: 0;
+            margin-bottom: 1.25rem;
+        }
+
+        a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 600;
+            border-bottom: 1px dashed var(--primary-light);
+            transition: all 0.2s ease;
+        }
+
+        a:hover {
+            color: #312E81;
+            border-bottom-style: solid;
+        }
+
+        ul, ol {
+            margin-top: 0;
+            margin-bottom: 1.5rem;
+            padding-left: 1.5rem;
+        }
+
+        li {
+            margin-bottom: 0.5rem;
+        }
+
+        /* Badges */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.25rem 0.65rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            border-radius: 9999px;
+            font-family: 'Outfit', sans-serif;
+        }
+        .badge-flash {
+            background-color: #FEF3C7;
+            color: #92400E;
+            border: 1px solid #FCD34D;
+        }
+        .badge-pro {
+            background-color: #EDE9FE;
+            color: #5B21B6;
+            border: 1px solid #C4B5FD;
+        }
+        .badge-success {
+            background-color: #D1FAE5;
+            color: #065F46;
+            border: 1px solid #6EE7B7;
+        }
+
+        /* Tables */
+        table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            margin: 2rem 0;
+            box-shadow: var(--shadow-sm);
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+
+        th, td {
+            padding: 1rem 1.25rem;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            background-color: #F8FAFC;
+            color: var(--text-dark);
+            font-weight: 700;
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.92rem;
+            letter-spacing: 0.03em;
+            border-bottom: 2px solid var(--border);
+        }
+
+        td {
+            border-bottom: 1px solid var(--border);
+            font-size: 0.95rem;
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        tr:nth-child(even) td {
+            background-color: #FCFDFE;
+        }
+
+        /* Code Blocks */
+        .code-container {
+            position: relative;
+            margin: 1.5rem 0;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 1px solid #1E293B;
+            background: #0F172A;
+            box-shadow: var(--shadow);
+        }
+
+        .code-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem 1rem;
+            background: #1E293B;
+            color: #94A3B8;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.8rem;
+        }
+
+        .copy-btn {
+            background: transparent;
+            color: #E2E8F0;
+            border: 1px solid #475569;
+            padding: 0.25rem 0.65rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .copy-btn:hover {
+            background: #334155;
+            color: #FFFFFF;
+            border-color: #64748B;
+        }
+
+        pre {
+            margin: 0;
+            padding: 1.25rem 1.5rem;
+            overflow-x: auto;
+            color: #E2E8F0;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.88rem;
+            line-height: 1.6;
+        }
+
+        code {
+            font-family: 'Fira Code', monospace;
+            background-color: #F1F5F9;
+            color: #4F46E5;
+            padding: 0.15rem 0.4rem;
+            border-radius: 6px;
+            font-size: 0.88em;
+            font-weight: 500;
+        }
+
+        pre code {
+            background-color: transparent;
+            color: inherit;
+            padding: 0;
+            border-radius: 0;
+            font-size: inherit;
+            font-weight: 400;
+        }
+
+        /* Alerts & Callouts */
+        .alert {
+            padding: 1.25rem 1.5rem;
+            border-left: 5px solid;
+            border-radius: 14px;
+            margin: 1.5rem 0;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .alert p:last-child {
+            margin-bottom: 0;
+        }
+
+        .alert-note {
+            border-left-color: var(--note-border);
+            background-color: var(--note-bg);
+            color: var(--note-text);
+        }
+
+        .alert-tip {
+            border-left-color: var(--tip-border);
+            background-color: var(--tip-bg);
+            color: var(--tip-text);
+        }
+
+        .alert-warn {
+            border-left-color: var(--warn-border);
+            background-color: var(--warn-bg);
+            color: var(--warn-text);
+        }
+
+        .alert-important {
+            border-left-color: var(--primary);
+            background-color: var(--primary-subtle);
+            color: #312E81;
+        }
+
+        /* Mermaid Diagrams */
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            background: #FAFAFA;
+            padding: 1.75rem;
+            border-radius: 18px;
+            border: 1px solid var(--border);
+            margin: 2rem 0;
+            overflow-x: auto;
+        }
+
+        /* Quick Navigation Drawer */
+        .nav-card {
+            background: #F8FAFC;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 1.5rem;
+            margin-bottom: 2.5rem;
+        }
+
+        .nav-card h3 {
+            margin-top: 0;
+            margin-bottom: 1rem;
+            font-size: 1.1rem;
+            color: var(--text-dark);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .nav-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 0.75rem;
+        }
+
+        .nav-link {
+            display: block;
+            padding: 0.6rem 0.85rem;
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            color: var(--text-main);
+            font-size: 0.9rem;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            text-decoration: none;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .nav-link:hover {
+            border-color: var(--primary-light);
+            color: var(--primary);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-sm);
+        }
+
+        /* Floating Actions */
+        .floating-actions {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            z-index: 100;
+        }
+
+        .action-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.9rem 1.4rem;
+            border-radius: 50px;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 700;
+            font-size: 0.95rem;
+            cursor: pointer;
+            box-shadow: 0 10px 25px -5px rgba(79, 70, 229, 0.4);
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .action-btn:hover {
+            background: #3730A3;
+            transform: translateY(-3px);
+            box-shadow: 0 15px 30px -5px rgba(79, 70, 229, 0.5);
+        }
+
+        .action-btn.secondary {
+            background: #FFFFFF;
+            color: var(--text-dark);
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow);
+        }
+
+        .action-btn.secondary:hover {
+            background: #F1F5F9;
+            color: var(--primary);
+            border-color: var(--primary-light);
+        }
+
+        hr {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 3.5rem 0;
+        }
+
+        @media (max-width: 768px) {
+            .wrapper {
+                margin: 0;
+                padding: 1.5rem;
+                border-radius: 0;
+                border: none;
+                box-shadow: none;
+            }
+            h1 {
+                font-size: 1.8rem;
+            }
+            h2 {
+                font-size: 1.4rem;
+            }
+            .floating-actions {
+                bottom: 1rem;
+                right: 1rem;
+            }
+        }
+
+        @media print {
+            body {
+                background-color: white;
+            }
+            .wrapper {
+                box-shadow: none;
+                border: none;
+                padding: 0;
+                margin: 0;
+                max-width: 100%;
+            }
+            .floating-actions, .nav-card, .copy-btn {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="wrapper">
+        <h1>📘 Технічна специфікація та архітектура системи</h1>
+        <div class="subtitle">
+            Модуль нормоконтролю: <strong>"Перевірка документів за методичкою" (Guidelines Compliance Checker)</strong><br>
+            <span style="font-size: 0.9rem; color: var(--primary); font-weight: 600;">Дипломний проєкт: AI Text Analyzer</span>
+        </div>
+
+        <div class="alert alert-important">
+            <p><strong>🎯 Призначення документа:</strong> Це детальне технічне завдання (ТЗ), архітектурна карта та посібник для розробника (і ШІ-асистента) з реалізації ключової «кілер-фічі» — інтелектуального аудиту академічних робіт на відповідність вимогам кафедри.</p>
+        </div>
+
+        <!-- Навігація -->
+        <div class="nav-card">
+            <h3>🧭 Швидкий зміст документа</h3>
+            <div class="nav-grid">
+                <a href="#concept" class="nav-link">1. Концепція та цінність</a>
+                <a href="#models" class="nav-link">2. Моделі та квоти (Flash/Pro)</a>
+                <a href="#pipeline" class="nav-link">3. Архітектурний пайплайн</a>
+                <a href="#phases" class="nav-link">4. Детальний опис фаз</a>
+                <a href="#schemas" class="nav-link">5. Схеми даних (JSON)</a>
+                <a href="#database" class="nav-link">6. Схема БД (SQL)</a>
+                <a href="#api" class="nav-link">7. Специфікація API</a>
+                <a href="#prompts" class="nav-link">8. Готові System Prompts</a>
+                <a href="#roadmap" class="nav-link">9. План реалізації (Roadmap)</a>
+            </div>
+        </div>
+
+        <!-- 1. Концепція -->
+        <h2 id="concept">1. Концепція та цінність модуля</h2>
+        
+        <h3>❌ Проблема:</h3>
+        <p>Студенти витрачають десятки годин на підгонку курсових, дипломних та звітів під суворі вимоги кафедри (наявність розділів, формулювання об'єкта/предмета у вступі, науковий стиль без займенників "я/ми", оформлення висновків). Викладачі витрачають купу часу на рутинну перевірку "нормоконтролю" замість оцінки суті та коду.</p>
+
+        <h3>✅ Інженерне рішення:</h3>
+        <p>Користувач завантажує два документи:</p>
+        <ol>
+            <li><strong>Документ з вимогами</strong> (методичку кафедри у форматі DOCX або PDF).</li>
+            <li><strong>Свою роботу</strong> (курсову, бакалаврську чи магістерську роботу).</li>
+        </ol>
+        <p>Система автоматично виконує:</p>
+        <ul>
+            <li>Екстракцію правил із методички у стандартизований <strong>JSON-чекліст</strong> (зберігається в базі для повторного використання).</li>
+            <li>Попунктний аудит тексту студентської роботи за згенерованим чек-лістом.</li>
+            <li>Розрахунок <strong>відсотка відповідності (Compliance Score, 0-100%)</strong>.</li>
+            <li>Формування інтерактивного звіту зауважень із <strong>точковими кнопками авто-виправлення</strong> прямо в тексті.</li>
+        </ul>
+
+        <hr/>
+
+        <!-- 2. Багаторівнева модель ШІ -->
+        <h2 id="models">2. Багаторівнева модель ШІ та керування квотами</h2>
+        <p>Для збалансування швидкодії, глибини аналізу та дотримання лімітів Google AI Studio реалізується <strong>дворівнева маршрутизація моделей (Multi-Tier LLM Routing)</strong>:</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Параметр</th>
+                    <th>⚡ Рівень 1: Швидкий (Flash)</th>
+                    <th>🧠 Рівень 2: Експертний (PRO)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Рекомендована модель</strong></td>
+                    <td><code>gemini-2.0-flash</code> або <code>gemini-1.5-flash</code></td>
+                    <td><code>gemini-1.5-pro</code> / <code>gemini-2.5-pro</code> (Reasoning)</td>
+                </tr>
+                <tr>
+                    <td><strong>Призначення</strong></td>
+                    <td>Швидкий чорновий аналіз, перевірка структури, вичитка стилю</td>
+                    <td>Глибокий семантичний аналіз логіки, вступу, наукового апарату</td>
+                </tr>
+                <tr>
+                    <td><strong>Швидкість відповіді</strong></td>
+                    <td>2–5 секунд</td>
+                    <td>15–30 секунд</td>
+                </tr>
+                <tr>
+                    <td><strong>Безкоштовна квота Google</strong></td>
+                    <td>1 500 запитів / день</td>
+                    <td>~50 запитів / день (2 RPM)</td>
+                </tr>
+                <tr>
+                    <td><strong>Ліміт для користувача</strong></td>
+                    <td>Необмежено (або до 100/день)</td>
+                    <td><strong>3 глибокі перевірки на день</strong></td>
+                </tr>
+                <tr>
+                    <td><strong>UI статус</strong></td>
+                    <td><span class="badge badge-flash">Завжди доступний 🟢</span></td>
+                    <td><span class="badge badge-pro">Залишилось: 2/3 ✨</span></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="alert alert-tip">
+            <p><strong>🛡️ Механізм Graceful Fallback (Захист від 429 Too Many Requests):</strong><br>
+            Якщо користувач обирає <strong>PRO</strong>, але ліміт вичерпано або Google повертає помилку <code>429</code>:<br>
+            1. Бекенд відловлює виняток <code>RateLimitError</code>.<br>
+            2. Замість падіння програми бекенд автоматично повторює перевірку моделлю <code>Flash</code>.<br>
+            3. Клієнт отримує сповіщення: <em>«Добовий ліміт PRO-моделі вичерпано. Перевірку виконано за допомогою швидкої моделі Flash»</em>, і користувач все одно отримує результат.</p>
+        </div>
+
+        <hr/>
+
+        <!-- 3. Пайплайн -->
+        <h2 id="pipeline">3. End-to-End Архітектурний пайплайн</h2>
+        <p>Наочна діаграма взаємодії всіх компонентів системи під час підготовки методички та перевірки документа:</p>
+
+        <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor User as Студент / Користувач
+    participant UI as Frontend (React UI)
+    participant API as FastAPI Backend
+    participant DB as SQLite Database
+    participant LLM as Google Gemini (Flash / Pro)
+
+    %% Фаза 1
+    rect rgb(240, 248, 255)
+    Note over User, LLM: Фаза 1: Створення/Вибір методички
+    User->>UI: Завантажує методичку (PDF/DOCX)
+    UI->>API: POST /api/guidelines/parse
+    API->>LLM: Промпт: Екстракція правил у JSON
+    LLM-->>API: Валідний JSON-чекліст правил
+    API->>DB: Збереження методички (guidelines)
+    API-->>UI: Чек-ліст збережено (готовий до вибору)
+    end
+
+    %% Фаза 2
+    rect rgb(255, 250, 240)
+    Note over User, LLM: Фаза 2: Аудит роботи студента
+    User->>UI: Завантажує курсову + Обирає методичку + Обирає модель (Flash/Pro)
+    UI->>API: POST /api/compliance/audit (doc_id, guideline_id, model_tier)
+    API->>DB: Перевірка ліміту PRO для юзера
+    API->>LLM: Промпт: Звірка документа з JSON-чеклістом
+    LLM-->>API: Звіт аудиту (JSON: статуси, помилки, варіанти виправлень)
+    API->>DB: Збереження результату аудиту та декремент ліміту
+    API-->>UI: Результати аудиту (Score %, масив зауважень)
+    end
+
+    %% Фаза 3
+    rect rgb(240, 255, 240)
+    Note over User, UI: Фаза 3: Інтерактивне усунення зауважень
+    UI->>User: Показ: Текст + Бічна панель зауважень
+    User->>UI: Клік на зауваження -> скрол до абзацу
+    User->>UI: Клік "Застосувати виправлення"
+    UI->>UI: Авто-заміна тексту в редакторі + Оновлення Score
+    end
+        </div>
+
+        <hr/>
+
+        <!-- 4. Фази обробки -->
+        <h2 id="phases">4. Детальний опис фаз обробки</h2>
+
+        <h3>Фаза 1: Екстракція правил з методички (Guidelines Parser)</h3>
+        <ul>
+            <li><strong>Проблема великих файлів:</strong> Методичка може мати 60 сторінок, але більшість інформації — це списки кафедр, зразки заяв і титульних сторінок.</li>
+            <li><strong>Рішення:</strong> Вікно контексту Gemini (1 млн токенів) дозволяє відправити весь документ цілком. ШІ автоматично фільтрує воду та структурує правила:
+                <ol>
+                    <li><strong>Структурні правила:</strong> обов'язкові розділи (Вступ, Розділи, Висновки, Література).</li>
+                    <li><strong>Вимоги до Вступу:</strong> наявність обов'язкових пунктів (актуальність, мета, завдання, об'єкт, предмет).</li>
+                    <li><strong>Стилістичні вимоги:</strong> знеособлений стиль, заборона займенників "я/ми", відсутність розмовних зворотів.</li>
+                    <li><strong>Вимоги до джерел:</strong> мінімальна кількість, свіжість років.</li>
+                </ol>
+            </li>
+            <li><strong>Каталог методичок:</strong> Чек-ліст зберігається в базі, тому інші студенти цієї ж спеціальності можуть просто вибрати готову методичку зі списку!</li>
+        </ul>
+
+        <h3>Фаза 2: Аудит документа за чек-лістом (Compliance Auditing)</h3>
+        <div class="alert alert-warn">
+            <p><strong>⚠️ Чому НЕ можна генерувати весь виправлений документ одразу:</strong><br>
+            Робота на 40 сторінок містить ~15 000 слів. Максимальний обсяг відповіді LLM (Output Tokens) обмежений 8 192 токенами (~4 000 слів). Спроба повернути відредагований текст повністю обірветься на середині документа!</p>
+        </div>
+        <p><strong>Правильне інженерне рішення:</strong> Модель повертає <em>диференційований звіт помилок (Patch-based Report)</em>. Для кожного дефекту повертається:</p>
+        <ul>
+            <li><code>original_snippet</code> — точна цитата/фрагмент з помилкою.</li>
+            <li><code>issue</code> — суть порушення вимоги методички.</li>
+            <li><code>suggested_fix</code> — готовий відредагований текст для швидкої заміни.</li>
+        </ul>
+
+        <h3>Фаза 3: Інтерактивний UI та авто-виправлення</h3>
+        <ul>
+            <li><strong>Бічна панель аудиту:</strong> відображає шкалу відповідності (наприклад, <strong>78% / 100%</strong>) та фільтри: <em>Критичні</em>, <em>Попередження</em>, <em>Виконані</em>.</li>
+            <li><strong>Кнопка "Застосувати виправлення":</strong> при кліку фронтенд автоматично замінює <code>original_snippet</code> на <code>suggested_fix</code> прямо в редакторі.</li>
+            <li><strong>Підтримка скасування (Undo):</strong> можливість повернути попередній стан у разі помилки.</li>
+        </ul>
+
+        <hr/>
+
+        <!-- 5. Схеми даних -->
+        <h2 id="schemas">5. Схеми даних (JSON Schemas)</h2>
+
+        <h3>1. Схема чек-ліста методички (<code>guideline_rules.json</code>)</h3>
+        <div class="code-container">
+            <div class="code-header">
+                <span>JSON • guideline_rules.json</span>
+                <button class="copy-btn" onclick="copyCode(this)">📋 Копіювати</button>
+            </div>
+            <pre><code>{
+  "guideline_title": "Методичні вказівки до курсових робіт кафедри ІПЗ 2026",
+  "university": "Національний технічний університет",
+  "rules": [
+    {
+      "id": "struct_intro_required",
+      "category": "structure",
+      "severity": "critical",
+      "title": "Наявність розділу 'Вступ'",
+      "description": "Робота повинна обов'язково містити розділ 'Вступ'."
+    },
+    {
+      "id": "intro_object_and_subject",
+      "category": "intro_elements",
+      "severity": "critical",
+      "title": "Об'єкт та предмет дослідження",
+      "description": "У вступі обов'язково мають бути чітко розмежовані об'єкт і предмет дослідження."
+    },
+    {
+      "id": "intro_tasks_and_goal",
+      "category": "intro_elements",
+      "severity": "critical",
+      "title": "Мета та завдання роботи",
+      "description": "У вступі повинні бути вказані мета та перелік конкретних завдань дослідження."
+    },
+    {
+      "id": "style_third_person",
+      "category": "academic_style",
+      "severity": "warning",
+      "title": "Знеособлений академічний стиль",
+      "description": "Неприпустиме використання займенників 'я', 'ми', 'наша думка'. Стиль має бути знеособленим ('розглянуто', 'запропоновано')."
+    },
+    {
+      "id": "struct_conclusions_required",
+      "category": "structure",
+      "severity": "critical",
+      "title": "Загальні висновки",
+      "description": "Робота повинна завершуватися розділом 'Висновки' з підсумками досягнення поставленої мети."
+    }
+  ]
+}</code></pre>
+        </div>
+
+        <h3>2. Схема результату аудиту документа (<code>compliance_report.json</code>)</h3>
+        <div class="code-container">
+            <div class="code-header">
+                <span>JSON • compliance_report.json</span>
+                <button class="copy-btn" onclick="copyCode(this)">📋 Копіювати</button>
+            </div>
+            <pre><code>{
+  "compliance_score": 75,
+  "summary": "Робота загалом відповідає структурі, але у вступі відсутній предмет дослідження та виявлено кілька порушень наукового стилю.",
+  "total_rules": 5,
+  "passed_rules": 3,
+  "failed_rules": 1,
+  "warnings_count": 1,
+  "findings": [
+    {
+      "rule_id": "intro_object_and_subject",
+      "status": "failed",
+      "severity": "critical",
+      "location": "Розділ 'Вступ'",
+      "issue": "Сформульовано об'єкт дослідження, але повністю відсутній предмет дослідження.",
+      "original_snippet": "Об'єктом дослідження є процеси автоматизації аналізу тексту.",
+      "suggested_fix": "Об'єктом дослідження є процеси автоматизації аналізу тексту. Предметом дослідження є алгоритми лінгвістичного аналізу та великі мовні моделі перевірки відповідності вимогам нормоконтролю."
+    },
+    {
+      "rule_id": "style_third_person",
+      "status": "warning",
+      "severity": "warning",
+      "location": "Розділ 2, абзац 4",
+      "issue": "Використано розмовний оборот від першої особи 'я вважаю'.",
+      "original_snippet": "Аналізуючи результати, я вважаю, що алгоритм працює дуже добре.",
+      "suggested_fix": "Аналіз отриманих результатів свідчить про високу ефективність функціонування запропонованого алгоритму."
+    },
+    {
+      "rule_id": "struct_intro_required",
+      "status": "passed",
+      "severity": "critical",
+      "location": "Початок документа",
+      "issue": null,
+      "original_snippet": null,
+      "suggested_fix": null
+    }
+  ]
+}</code></pre>
+        </div>
+
+        <hr/>
+
+        <!-- 6. База даних -->
+        <h2 id="database">6. Схема бази даних (Database Schema)</h2>
+        <p>Таблиці для збереження методичок, звітів та лімітів користувачів (SQLite / PostgreSQL):</p>
+
+        <div class="code-container">
+            <div class="code-header">
+                <span>SQL • schema.sql</span>
+                <button class="copy-btn" onclick="copyCode(this)">📋 Копіювати</button>
+            </div>
+            <pre><code>-- 1. Каталог методичних вказівок
+CREATE TABLE guidelines (
+    id VARCHAR(36) PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    rules_json TEXT NOT NULL,          -- JSON-чекліст правил
+    source_filename VARCHAR(255),
+    created_by VARCHAR(36),            -- ID користувача або 'system'
+    is_public BOOLEAN DEFAULT FALSE,   -- Чи доступна всім користувачам
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Звіти перевірки (Compliance Reports)
+CREATE TABLE compliance_audits (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    guideline_id VARCHAR(36) NOT NULL,
+    document_title VARCHAR(255),
+    model_used VARCHAR(50) NOT NULL,   -- 'gemini-2.0-flash' або 'gemini-1.5-pro'
+    compliance_score INT NOT NULL,     -- 0 до 100
+    report_json TEXT NOT NULL,         -- Повний результат аудиту
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (guideline_id) REFERENCES guidelines(id)
+);
+
+-- 3. Денні квоти користувачів (Rate Limiting)
+CREATE TABLE user_daily_quotas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id VARCHAR(36) NOT NULL,
+    date_key DATE NOT NULL,            -- 'YYYY-MM-DD'
+    pro_checks_count INT DEFAULT 0,    -- Кількість PRO-перевірок за сьогодні
+    flash_checks_count INT DEFAULT 0,  -- Кількість Flash-перевірок за сьогодні
+    UNIQUE(user_id, date_key)
+);</code></pre>
+        </div>
+
+        <hr/>
+
+        <!-- 7. API -->
+        <h2 id="api">7. Специфікація API (FastAPI Endpoints)</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Метод та URL</th>
+                    <th>Вхідні дані</th>
+                    <th>Опис дії</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><code>POST /api/guidelines/extract</code></td>
+                    <td><code>file</code> (PDF/DOCX), <code>title</code></td>
+                    <td>Парсинг методички через Gemini ➡️ формування JSON-правил ➡️ збереження в базі.</td>
+                </tr>
+                <tr>
+                    <td><code>GET /api/guidelines</code></td>
+                    <td>Параметри фільтрації (опційно)</td>
+                    <td>Отримання списку збережених методичок для вибору в випадаючому списку (Select).</td>
+                </tr>
+                <tr>
+                    <td><code>POST /api/compliance/audit</code></td>
+                    <td><code>guideline_id</code>, <code>document_text</code>, <code>model_tier</code></td>
+                    <td>Перевірка квоти ➡️ виконання аудиту моделлю Flash/Pro ➡️ збереження звіту в базі.</td>
+                </tr>
+                <tr>
+                    <td><code>GET /api/compliance/quotas</code></td>
+                    <td>Авторизаційний токен користувача</td>
+                    <td>Отримання залишку PRO-перевірок на поточну добу (наприклад, <code>pro_remaining: 2</code>).</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <hr/>
+
+        <!-- 8. Пропмти -->
+        <h2 id="prompts">8. Готові System Prompts для ШІ</h2>
+
+        <h3>Промпт 1: Екстракція правил з методички</h3>
+        <div class="code-container">
+            <div class="code-header">
+                <span>Text • Guideline Extraction Prompt</span>
+                <button class="copy-btn" onclick="copyCode(this)">📋 Копіювати</button>
+            </div>
+            <pre><code>Ти — провідний експерт нормоконтролю наукових та кваліфікаційних робіт в університеті.
+Твоє завдання: проаналізувати текст методичних вказівок та виділити з нього чіткі, конкретні, перевірні правила для оцінки робіт студентів.
+
+Вимоги:
+1. Ігноруй загальну організаційну інформацію, графіки здачі, списки комісій тощо.
+2. Сконцентруйся на таких категоріях правил:
+   - "structure": обов'язкові розділи роботи (Титульний лист, Вступ, Розділи 1-3, Висновки, Список літератури, Додатки).
+   - "intro_elements": обов'язкові компоненти Вступу (актуальність, мета, завдання, об'єкт, предмет, практичне значення, методи).
+   - "academic_style": вимоги до стилю (знеособлений стиль, заборона займенників 'я/ми', відсутність сленгу).
+   - "references": вимоги до списку джерел (кількість джерел, актуальність років).
+3. Для кожного правила сформулюй:
+   - "id": короткий ідентифікатор англійською (наприклад, "intro_object_subject")
+   - "category": одна з категорій вище
+   - "severity": "critical" (якщо без цього роботу не допустять) або "warning" (стилістичне зауваження)
+   - "title": коротка назва правила українською
+   - "description": чіткий опис того, що має бути в роботі
+
+Відповідь надай ТІЛЬКИ у форматі валідного JSON за схемою:
+{
+  "guideline_title": "...",
+  "rules": [ ... ]
+}
+Без зайвого тексту, привітань та markdown-блоків.</code></pre>
+        </div>
+
+        <h3>Промпт 2: Звірка документа з чек-лістом правил</h3>
+        <div class="code-container">
+            <div class="code-header">
+                <span>Text • Compliance Audit Prompt</span>
+                <button class="copy-btn" onclick="copyCode(this)">📋 Копіювати</button>
+            </div>
+            <pre><code>Ти — суворий університетський нормоконтролер.
+Тобі надано:
+1. Список обов'язкових правил (JSON Checklist).
+2. Текст студентської роботи для перевірки.
+
+Твоє завдання:
+1. Послідовно перевірити кожне правило з чек-ліста проти тексту роботи.
+2. Для кожного правила визначити статус:
+   - "passed": вимога повністю виконана.
+   - "failed": обов'язковий елемент відсутній або грубо порушений.
+   - "warning": вимога частково виконана або є стилістичні зауваження.
+3. Якщо виявлено "failed" або "warning":
+   - Назви конкретне місце ("location").
+   - Чітко поясни проблему ("issue").
+   - Вкажи оригінальний фрагмент тексту ("original_snippet"), де знайдено дефект (або речення поруч, якщо елемент відсутній).
+   - Запропонуй ГОТОВЕ виправлення ("suggested_fix") академічною українською мовою, яке студент може вставити в один клік.
+4. Розрахуй загальний бал відповідності "compliance_score" (від 0 до 100), де 100 — ідеальна відповідність усім правилам.
+
+Відповідь надай ТІЛЬКИ у форматі валідного JSON за схемою:
+{
+  "compliance_score": 85,
+  "summary": "Короткий висновок (2 речення)",
+  "total_rules": 10,
+  "passed_rules": 8,
+  "failed_rules": 1,
+  "warnings_count": 1,
+  "findings": [
+    {
+      "rule_id": "...",
+      "status": "passed|failed|warning",
+      "severity": "critical|warning",
+      "location": "...",
+      "issue": "...",
+      "original_snippet": "...",
+      "suggested_fix": "..."
+    }
+  ]
+}
+Без пояснень поза JSON.</code></pre>
+        </div>
+
+        <hr/>
+
+        <!-- 9. Roadmap -->
+        <h2 id="roadmap">9. Покроковий план реалізації (Roadmap)</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 100px;">Етап</th>
+                    <th>Назва завдання</th>
+                    <th>Інженерний зміст</th>
+                    <th>Очікуваний результат</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Етап 1</strong></td>
+                    <td><strong>Моделі та Конфіг</strong></td>
+                    <td>Додати конфігурацію <code>gemini-2.0-flash</code> та <code>gemini-1.5-pro</code> у <code>config.py</code> та <code>ai_service.py</code>.</td>
+                    <td>Підтримка вибору моделі бекендом.</td>
+                </tr>
+                <tr>
+                    <td><strong>Етап 2</strong></td>
+                    <td><strong>База даних та Квоти</strong></td>
+                    <td>Створити моделі SQLAlchemy (<code>Guideline</code>, <code>ComplianceAudit</code>, <code>UserQuota</code>).</td>
+                    <td>Збереження методичок і лічильник 3/3 PRO-перевірок на добу.</td>
+                </tr>
+                <tr>
+                    <td><strong>Етап 3</strong></td>
+                    <td><strong>Guidelines Parser</strong></td>
+                    <td>Реалізувати ендпоінт <code>POST /api/guidelines/extract</code> з використанням Промпту 1.</td>
+                    <td>Завантажив методичку ➡️ отримав валідний JSON у базі.</td>
+                </tr>
+                <tr>
+                    <td><strong>Етап 4</strong></td>
+                    <td><strong>Compliance Engine</strong></td>
+                    <td>Реалізувати <code>POST /api/compliance/audit</code> з Промптом 2 + Graceful Fallback на Flash.</td>
+                    <td>Повний JSON-звіт перевірки документа з помилками та виправленнями.</td>
+                </tr>
+                <tr>
+                    <td><strong>Етап 5</strong></td>
+                    <td><strong>UI: Панель аудиту</strong></td>
+                    <td>Створити React-компоненти <code>GuidelineSelector</code>, <code>ModelTierToggle</code>, <code>ComplianceSidebar</code>.</td>
+                    <td>Зручний інтерфейс з вибором моделі, шкалою відповідності та списком зауважень.</td>
+                </tr>
+                <tr>
+                    <td><strong>Етап 6</strong></td>
+                    <td><strong>UI: Інтерактивний фікс</strong></td>
+                    <td>Реалізувати авто-скрол до місця помилки та кнопку "Застосувати виправлення".</td>
+                    <td>Заміна тексту в один клік без перезавантаження сторінки.</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="alert alert-tip">
+            <p>💡 <strong>Підказка для розробки:</strong> Цей файл можна відкрити в будь-якому браузері або передати посилання ШІ-асистенту. Для реалізації достатньо сказати: <em>«Виконай Етап 1 зі специфікації»</em> — і вся архітектура вже перед очима!</p>
+        </div>
+    </div>
+
+    <!-- Плаваючі кнопки -->
+    <div class="floating-actions">
+        <button class="action-btn" onclick="window.print()">
+            🖨️ Зберегти як PDF / Друк
+        </button>
+        <button class="action-btn secondary" onclick="window.scrollTo({top: 0, behavior: 'smooth'})">
+            ⬆️ Нагору
+        </button>
+    </div>
+
+    <script>
+        function copyCode(button) {
+            const container = button.closest('.code-container');
+            const code = container.querySelector('code').innerText;
+            navigator.clipboard.writeText(code).then(() => {
+                const originalText = button.innerHTML;
+                button.innerHTML = '✅ Скопійовано!';
+                button.style.borderColor = '#10B981';
+                button.style.color = '#10B981';
+                setTimeout(() => {
+                    button.innerHTML = originalText;
+                    button.style.borderColor = '';
+                    button.style.color = '';
+                }, 2000);
+            }).catch(err => {
+                console.error('Помилка копіювання: ', err);
+            });
+        }
+    </script>
+</body>
+</html>
