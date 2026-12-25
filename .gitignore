@@ -1,0 +1,23 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+dist/
+
+# Temporary documents
+/backend/temp_reports/
+/backend/temp_uploads/
+
+# Local configuration and logs
+.env
+.env.local
+.env.*.local
+*.log
+logs/
+/.vscode/settings.json
