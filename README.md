@@ -21,7 +21,7 @@
   - `spell_service.py` — перевірка граматики та орфографії через локальний `LanguageTool`.
   - `report_service.py` — генерація звітів у форматах PDF (через `FPDF`) та Word (через `python-docx`).
   - `file_service.py` — зчитування та парсинг завантажених `.docx` та `.pdf` файлів.
-- `backend/requirements.txt` — список Python-залежностей.
+- `backend/requirements.txt` — прямі вимоги. `backend/requirements-lock.txt` фіксує версії всього дерева для Windows x64.
 - `backend/.env` — конфігураційні змінні (зокрема API-ключ Gemini).
 
 ### 2. Фронтенд (`frontend/`)
@@ -42,43 +42,48 @@
 ## 🚀 Інструкція із запуску програми
 
 ### Передумови
-Перед запуском переконайтеся, що у вас встановлено:
-- Python 3.10 або новішої версії
-- Node.js (LTS версія) та npm
-- Java (потрібна для роботи локального сервера LanguageTool)
 
----
+- Для Backend перевірено встановлення у Windows 11 x64 з CPython 3.14.7 та pip 26.2.1. Інші платформи й версії Python з цим набором не перевіряли.
+- Для локального LanguageTool 6.8 потрібна Java 17 або новіша в PATH. Перевірено Temurin 21.0.12.1.
+- Для Frontend потрібні Node.js (LTS) та npm.
 
-### ⚙️ Крок 1. Запуск Бекенду (Backend)
+### ⚙️ Крок 1. Встановлення Backend у Windows PowerShell
 
-1. Перейдіть до папки `backend`:
-   ```bash
-   cd backend
-   ```
-2. Створіть та активуйте віртуальне середовище Python:
-   ```bash
-   # Для Windows:
-   python -m venv venv
-   .\venv\Scripts\activate
+У чистому клоні з кореня репозиторію виконайте
 
-   # Для macOS/Linux:
-   python3 -m venv venv
-   source venv/bin/activate
-   ```
-3. Встановіть необхідні залежності:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Створіть файл `.env` у папці `backend` (якщо його немає) та додайте ваш API-ключ Google Gemini:
-   ```env
-   GEMINI_API_KEY=ваш_api_ключ_тут
-   ```
-5. Запустіть сервер FastAPI:
-   ```bash
-   uvicorn app.main:app --reload --port 8000
-   ```
-   Після цього бекенд буде доступний за адресою: `http://127.0.0.1:8000`  
-   Документація API (Swagger): `http://127.0.0.1:8000/docs`
+```powershell
+Set-Location backend
+python --version
+java -version
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+.\.venv\Scripts\python.exe -m pip check
+```
+
+Активувати середовище не потрібно. Повторно встановлювати залежності перед кожним запуском також не потрібно. Якщо стара `.venv` містить `grpcio==1.86.1` і Windows блокує імпорт `cygrpc`, створіть нове середовище в окремому чистому клоні. У lock-файлі зафіксовано перевірену версію `1.85.5`. [Результати P02](docs/PROJECT_STATUS.md#p02).
+
+#### Локальний запуск у mock-режимі
+
+У тій самій вкладці PowerShell з папки `backend` виконайте
+
+```powershell
+$env:USE_MOCK_AI = 'true'
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:GEMINI_API_KEY = $null
+$env:GOOGLE_API_KEY = $null
+$env:GOOGLE_APPLICATION_CREDENTIALS = $null
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Змінні діють у поточній вкладці й дочірніх процесах. Читання `.env` вимкнено. Для перевіреного запуску не потрібні ані справжні, ані фіктивні ключі. У mock-режимі ШІ повертає шаблони, а правопис перевіряється локально. Відкрийте [Swagger](http://127.0.0.1:8000/docs) або [OpenAPI](http://127.0.0.1:8000/openapi.json). Для зупинки натисніть Ctrl+C.
+
+#### Java і LanguageTool
+
+Під час імпорту сервісу правопису `language-tool-python==4.0.0` запускає локальний Java-сервер для `uk-UA`. За відсутності LanguageTool 6.8 бібліотека завантажує ZIP з GitHub Releases, перевіряє SHA-256 і розпаковує дистрибутив у `$HOME\.cache\language_tool_python\LanguageTool-6.8`. Для першого отримання потрібен інтернет. Наступні запуски використовують кеш без повторного завантаження. Для окремого кешу можна задати `LTP_PATH` до запуску. Сам LanguageTool працює без Gemini.
+
+#### Оновлення залежностей
+
+Змінюйте прямі вимоги в `requirements.txt`. У новому середовищі встановіть поточний lock-файл, потім цільові зміни з урахуванням прямих вимог. Звірте активні `Requires-Dist` для Windows та Python 3.14, оновіть точні версії потрібних пакетів у `requirements-lock.txt` і перегляньте diff. Не включайте pip і сторонні інструменти. Перед прийняттям змін повторіть чисте встановлення у двох середовищах, порівняйте версії та перевірте `pip check`, імпорти, запуск і локальну перевірку тексту.
 
 ---
 
@@ -102,5 +107,5 @@
 
 ## 🛠️ Виправлення можливих проблем
 
-1. **Помилка запуску LanguageTool:** Переконайтеся, що на вашому комп'ютері встановлено Java (JRE/JDK) та змінна оточення `PATH` містить шлях до неї.
+1. **Помилка запуску LanguageTool.** Перевірте `java -version`, доступність Java 17+ у `PATH` та мережі для першого завантаження.
 2. **Помилка з'єднання API:** Переконайтеся, що порт бекенду `8000` збігається з URL у файлі `frontend/src/services/api.js`.
