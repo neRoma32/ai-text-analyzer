@@ -88,9 +88,9 @@
    ```bash
    cd frontend
    ```
-2. Встановіть JavaScript-залежності:
-   ```bash
-   npm install
+2. У чистому клоні встановіть залежності з `package-lock.json` у PowerShell.
+   ```powershell
+   npm.cmd ci
    ```
 3. Запустіть сервер розробки Vite:
    ```bash
