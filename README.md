@@ -97,13 +97,17 @@ $env:GOOGLE_APPLICATION_CREDENTIALS = $null
    ```powershell
    npm.cmd ci
    ```
-3. Запустіть сервер розробки Vite:
-   ```bash
-   npm run dev
+3. Запустіть Vite на локальній адресі.
+   ```powershell
+   npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
    ```
-4. Відкрийте посилання, яке з'явиться в терміналі (зазвичай `http://localhost:5173` або `http://text-analyzer.local:5173`).
+4. Відкрийте [Frontend](http://127.0.0.1:5173).
 
 ---
+
+## Регресійні перевірки
+
+[Інструкція з тестування](docs/TESTING.md) охоплює окрему `backend/.venv-test`, швидкі тести pytest без Java, інтеграцію з локальним LanguageTool і сценарій Chrome з тестовим Backend. Перевірки використовують синтетичні дані та mock без ключів. До P06 очікується один `XFAIL` для кирилиці в PDF.
 
 ## 🛠️ Виправлення можливих проблем
 

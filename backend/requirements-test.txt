@@ -1,0 +1,13 @@
+-r requirements-lock.txt
+
+# Test runner and Starlette TestClient
+pytest==9.2.0
+httpx2==2.18.2
+
+# Additional transitive dependencies on Windows, CPython 3.14
+httpcore2==2.18.2
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pygments==2.21.1
+truststore==0.10.5
