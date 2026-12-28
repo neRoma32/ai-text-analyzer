@@ -2,37 +2,20 @@ import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { useHistory } from './useHistory';
 
+const normalize = text => text.replace(/\r\n/g, '\n');
+
 export const useTextAnalyzer = () => {
-  const [inputText, setInputTextRaw] = useState('');
-  const [outputText, setOutputTextRaw] = useState('');
-
-  const setInputText = (value) => {
-    if (typeof value === 'function') {
-      setInputTextRaw((prev) => {
-        const res = value(prev);
-        return typeof res === 'string' ? res.replace(/\r\n/g, '\n') : res;
-      });
-    } else {
-      setInputTextRaw(typeof value === 'string' ? value.replace(/\r\n/g, '\n') : value);
-    }
-  };
-
-  const setOutputText = (value) => {
-    if (typeof value === 'function') {
-      setOutputTextRaw((prev) => {
-        const res = value(prev);
-        return typeof res === 'string' ? res.replace(/\r\n/g, '\n') : res;
-      });
-    } else {
-      setOutputTextRaw(typeof value === 'string' ? value.replace(/\r\n/g, '\n') : value);
-    }
-  };
+  // Окремий об'єкт для кожного введення або відновлення, навіть якщо текст збігається.
+  const [input, setInput] = useState({ text: '' });
+  const inputText = input.text;
+  const [rawOutput, setOutputText] = useState('');
+  const outputText = normalize(rawOutput);
   const [isLoading, setIsLoading] = useState(false);
 
-  const [selectedMode, setSelectedMode] = useState('analyze');
-  const [outputLang, setOutputLang] = useState('en');
+  const [selectedMode, changeMode] = useState('analyze');
+  const [outputLang, changeLanguage] = useState('en');
 
-  const [mistakes, setMistakes] = useState([]);
+  const [foundMistakes, setMistakes] = useState([]);
   const [ignoredMistakes, setIgnoredMistakes] = useState([]);
 
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
@@ -46,14 +29,57 @@ export const useTextAnalyzer = () => {
 
   // Document Viewer States
   const [uploadedFile, setUploadedFile] = useState(null);
-  const uploadedFileRef = useRef(null);
-  useEffect(() => {
-    uploadedFileRef.current = uploadedFile;
-  }, [uploadedFile]);
-
   const [viewMode, setViewMode] = useState('text');
   const [zoom, setZoom] = useState(1.0);
   const [lastInputText, setLastInputText] = useState(null);
+
+  const mistakes = ignoredMistakes.length === 0 ? foundMistakes : foundMistakes.filter(m => {
+    const word = inputText.substring(m.offset, m.offset + m.length);
+    return !ignoredMistakes.includes(`${word}-${m.message}`);
+  });
+
+  // Пізня відповідь не має змінити новий текст, історію або індикатор іншого запиту.
+  const revision = useRef(0);
+  useEffect(() => () => { revision.current++; }, []);
+
+  const invalidateRequests = () => {
+    revision.current++;
+    setIsLoading(false);
+    setIsAssistantLoading(false);
+  };
+
+  const resetAnalysis = () => {
+    setAiAnalysis(null);
+    setAssistantResult(null);
+    setCurrentTitle(null);
+  };
+
+  const setInputText = (value) => {
+    const text = normalize(typeof value === 'function' ? value(inputText) : value);
+    invalidateRequests();
+    setInput({ text });
+    setMistakes([]);
+    if (!text.trim()) setIgnoredMistakes([]);
+    setOutputText('');
+    resetAnalysis();
+  };
+
+  const setSelectedMode = mode => {
+    if (mode === selectedMode) return;
+    invalidateRequests();
+    setInput({ text: inputText });
+    setMistakes([]);
+    setOutputText('');
+    changeMode(mode);
+  };
+
+  const setOutputLang = lang => {
+    if (lang === outputLang) return;
+    invalidateRequests();
+    setInput({ text: inputText });
+    setOutputText('');
+    changeLanguage(lang);
+  };
 
   const getStats = (text) => {
     const chars = text.length;
@@ -64,16 +90,9 @@ export const useTextAnalyzer = () => {
   const handleClear = () => {
     setLastInputText(inputText);
     setInputText('');
-    setOutputText('');
-    setMistakes([]);
-    setIgnoredMistakes([]);
-    setAiAnalysis(null);
-    setAssistantResult(null);
     setUploadedFile(null);
     setViewMode('text');
     setZoom(1.0);
-    setCurrentTitle(null);
-    setIsLoading(false);
   };
 
   const handleUndo = () => {
@@ -86,7 +105,11 @@ export const useTextAnalyzer = () => {
 
   // Завантажити з історії
   const loadFromHistory = (item) => {
-    setSelectedMode(item.mode || 'analyze');
+    setUploadedFile(null);
+    setViewMode('text');
+    setZoom(1.0);
+    setLastInputText(null);
+    changeMode(item.mode || 'analyze');
     setInputText(item.inputText || '');
     setOutputText(item.outputText || '');
     setAiAnalysis(item.aiAnalysis || null);
@@ -104,16 +127,19 @@ export const useTextAnalyzer = () => {
 
   const handleMainAction = async () => {
     if (!inputText.trim()) return;
+    invalidateRequests();
     setIsLoading(true);
     setAiAnalysis(null);
     setAssistantResult(null);
+    const version = revision.current;
     try {
       let finalOutput = '';
       let analysisData = null;
-      let finalMistakes = mistakes;
 
       if (selectedMode === 'analyze') {
         const data = await api.checkGrammar(inputText);
+        if (version !== revision.current) return;
+        setMistakes(data.result.mistakes || []);
         finalOutput = data.result.style_improved;
         setOutputText(finalOutput);
         if (data.ai_analysis) {
@@ -128,16 +154,18 @@ export const useTextAnalyzer = () => {
           inputText,
           outputText: finalOutput,
           aiAnalysis: analysisData,
-          mistakes: finalMistakes,
+          mistakes: data.result.mistakes,
           title: data.title || null
         });
       } else if (selectedMode === 'translate') {
         const data = await api.translate(inputText, outputLang);
+        if (version !== revision.current) return;
         finalOutput = data.processed_text;
         setOutputText(finalOutput);
 
         if (data.corrected_text && data.corrected_text !== inputText) {
-          setInputText(data.corrected_text);
+          resetAnalysis();
+          setInput({ text: normalize(data.corrected_text), processed: true });
         }
 
         // Save to history
@@ -149,18 +177,21 @@ export const useTextAnalyzer = () => {
         });
       }
     } catch (error) {
+      if (version !== revision.current) return;
       console.error(error);
       setOutputText("Помилка обробки запиту.");
     } finally {
-      setIsLoading(false);
+      if (version === revision.current) setIsLoading(false);
     }
   };
 
   const handleResultAction = async (actionFunction, actionLabel) => {
     if (!outputText) return;
     setIsLoading(true);
+    const version = revision.current;
     try {
       const data = await actionFunction(outputText);
+      if (version !== revision.current) return;
       const newOutput = data.processed_text;
       setOutputText(newOutput);
 
@@ -174,10 +205,11 @@ export const useTextAnalyzer = () => {
         title: currentTitle
       });
     } catch (error) {
+      if (version !== revision.current) return;
       console.error(error);
       alert("Помилка обробки тексту.");
     } finally {
-      setIsLoading(false);
+      if (version === revision.current) setIsLoading(false);
     }
   };
 
@@ -189,8 +221,10 @@ export const useTextAnalyzer = () => {
     }
     setIsAssistantLoading(true);
     setAssistantResult(null);
+    const version = revision.current;
     try {
       const data = await api.describeText(inputText);
+      if (version !== revision.current) return;
       const result = { type: 'describe', text: data.processed_text };
       setAssistantResult(result);
 
@@ -205,10 +239,11 @@ export const useTextAnalyzer = () => {
         title: currentTitle
       });
     } catch (error) {
+      if (version !== revision.current) return;
       console.error(error);
       setAssistantResult({ type: 'error', text: 'Помилка генерації опису.' });
     } finally {
-      setIsAssistantLoading(false);
+      if (version === revision.current) setIsAssistantLoading(false);
     }
   };
 
@@ -220,8 +255,10 @@ export const useTextAnalyzer = () => {
     }
     setIsAssistantLoading(true);
     setAssistantResult(null);
+    const version = revision.current;
     try {
       const data = await api.getKeywords(inputText);
+      if (version !== revision.current) return;
       const result = { type: 'keywords', text: data.processed_text };
       setAssistantResult(result);
 
@@ -236,22 +273,26 @@ export const useTextAnalyzer = () => {
         title: currentTitle
       });
     } catch (error) {
+      if (version !== revision.current) return;
       console.error(error);
       setAssistantResult({ type: 'error', text: 'Помилка генерації ключових слів.' });
     } finally {
-      setIsAssistantLoading(false);
+      if (version === revision.current) setIsAssistantLoading(false);
     }
   };
 
   const handleAssistantImprove = async () => {
-    if (!inputText.trim()) return;
+    if (!inputText.trim() || isLoading) return;
     if (inputText.length > 5000) {
       alert("Текст занадто довгий для обробки (ліміт 5000 символів)");
       return;
     }
+    invalidateRequests();
     setIsLoading(true);
+    const version = revision.current;
     try {
       const data = await api.checkGrammar(inputText);
+      if (version !== revision.current) return;
       const newOutput = data.result.style_improved;
 
       setLastInputText(inputText);
@@ -277,13 +318,11 @@ export const useTextAnalyzer = () => {
         mode: selectedMode,
         actionLabel: '✨ Покращення',
         inputText: selectedMode === 'analyze' ? newOutput : inputText,
-        outputText: selectedMode === 'analyze' ? outputText : newOutput,
-        aiAnalysis: aiAnalysis,
-        mistakes: mistakes,
-        assistantResult: assistantResult,
-        title: currentTitle
+        outputText: selectedMode === 'analyze' ? '' : newOutput,
+        ...(selectedMode !== 'analyze' && { aiAnalysis, mistakes, assistantResult, title: currentTitle })
       });
     } catch (error) {
+      if (version !== revision.current) return;
       console.error(error);
       if (selectedMode === 'analyze') {
         alert("Помилка покращення тексту.");
@@ -291,7 +330,7 @@ export const useTextAnalyzer = () => {
         setOutputText("Помилка покращення тексту.");
       }
     } finally {
-      setIsLoading(false);
+      if (version === revision.current) setIsLoading(false);
     }
   };
 
@@ -315,146 +354,135 @@ export const useTextAnalyzer = () => {
     });
 
     setIsLoading(true);
+    const version = revision.current;
     try {
       const data = await actionFunction(inputText);
+      if (version !== revision.current) return;
       const newInputText = data.processed_text;
       setInputText(newInputText);
 
       addHistoryItem({
         mode: selectedMode,
         actionLabel: actionLabel,
-        inputText: newInputText,
-        outputText: outputText,
-        aiAnalysis: aiAnalysis,
-        mistakes: mistakes,
-        assistantResult: assistantResult,
-        title: currentTitle
+        inputText: newInputText
       });
     } catch (error) {
+      if (version !== revision.current) return;
       console.error(error);
       alert("Помилка обробки тексту.");
     } finally {
-      setIsLoading(false);
+      if (version === revision.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    if (selectedMode !== 'analyze' || !inputText.trim() || inputText.length > 5000) {
-      if (!inputText.trim() || selectedMode !== 'analyze' || inputText.length > 5000) {
-        setMistakes([]);
-        if (!inputText.trim()) setIgnoredMistakes([]);
-      }
-      return;
-    }
+    const { text, processed } = input;
+    if (selectedMode !== 'analyze' || processed || !text.trim() || text.length > 5000) return;
 
+    const version = revision.current;
     const checkTimeout = setTimeout(async () => {
+      if (version !== revision.current) return;
       try {
-        const data = await api.fastCheck(inputText);
-        const newMistakes = (data.mistakes || []).filter(m => {
-          const word = inputText.substring(m.offset, m.offset + m.length);
-          const mistakeId = `${word}-${m.message}`;
-          return !ignoredMistakes.includes(mistakeId);
-        });
-        setMistakes(newMistakes);
+        const data = await api.fastCheck(text);
+        if (version === revision.current) setMistakes(data.mistakes || []);
       } catch (error) {
-        console.error("Fast check error:", error);
+        if (version === revision.current) console.error("Fast check error:", error);
       }
     }, 800);
 
     return () => clearTimeout(checkTimeout);
-  }, [inputText, selectedMode, ignoredMistakes]);
+  }, [input, selectedMode]);
 
-  const historyRef = useRef(history);
   useEffect(() => {
-    historyRef.current = history;
-  }, [history]);
+    const { text, processed } = input;
+    if (selectedMode !== 'translate' || processed || !text.trim()) return;
 
-  // Ефект для автоматичного перекладу
-  useEffect(() => {
-    if (selectedMode !== 'translate') return;
-
+    const version = revision.current;
     const translateTimeout = setTimeout(async () => {
-      if (inputText.trim()) {
-        if (inputText.length > 5000) {
-          setOutputText("Помилка: перевищено ліміт 5000 символів.");
-          return;
-        }
-        setIsLoading(true);
-        try {
-          const data = await api.translate(inputText, outputLang);
-          const finalOutput = data.processed_text;
-          setOutputText(finalOutput);
-
-          if (data.corrected_text && data.corrected_text !== inputText) {
-            setInputText(data.corrected_text);
-          }
-
-          // Зберігаємо в історію, якщо текст довший за 10 символів і переклад не пустий
-          if (inputText.trim().length > 10 && finalOutput) {
-            const finalInput = data.corrected_text || inputText;
-            const translateHistory = historyRef.current.filter(h => h.mode === 'translate');
-            const lastTranslate = translateHistory[0];
-
-            // Запобігаємо дублям
-            if (!lastTranslate || lastTranslate.inputText !== finalInput) {
-              addHistoryItem({
-                mode: 'translate',
-                inputText: finalInput,
-                outputText: finalOutput,
-              });
-            }
-          }
-        } catch (error) {
-          console.error(error);
-          setOutputText("Помилка перекладу.");
-        } finally {
-          setIsLoading(false);
-        }
-      } else {
-        setOutputText('');
+      if (version !== revision.current) return;
+      if (text.length > 5000) {
+        setOutputText("Помилка: перевищено ліміт 5000 символів.");
+        return;
       }
-    }, 2000); // 2 seconds debounce
+      setIsLoading(true);
+      try {
+        const data = await api.translate(text, outputLang);
+        if (version !== revision.current) return;
+        const finalInput = normalize(data.corrected_text || text);
+        setOutputText(data.processed_text);
+        if (finalInput !== text) {
+          // Цей переклад уже відповідає виправленому оригіналу.
+          resetAnalysis();
+          setInput({ text: finalInput, processed: true });
+        }
+        if (text.trim().length > 10 && data.processed_text) {
+          addHistoryItem({
+            mode: 'translate',
+            inputText: finalInput,
+            outputText: data.processed_text,
+          }, true);
+        }
+      } catch (error) {
+        if (version !== revision.current) return;
+        console.error(error);
+        setOutputText("Помилка перекладу.");
+      } finally {
+        if (version === revision.current) setIsLoading(false);
+      }
+    }, 2000);
 
     return () => clearTimeout(translateTimeout);
-  }, [inputText, outputLang, selectedMode]);
+  }, [input, outputLang, selectedMode, addHistoryItem]);
 
   const handleFileUploadAction = async (file) => {
-    setIsLoading(true);
-    setSelectedMode('analyze');
-    const fileType = file.name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf';
-    setUploadedFile({ name: file.name, type: fileType, file });
+    if (file.name.toLowerCase().endsWith('.txt')) {
+      invalidateRequests();
+      const version = revision.current;
+      try {
+        const text = await file.text();
+        if (version !== revision.current) return;
+        setUploadedFile(null);
+        setViewMode('text');
+        setLastInputText(null);
+        setIgnoredMistakes([]);
+        setInputText(text);
+      } catch (error) {
+        if (version !== revision.current) return;
+        console.error('Error reading file:', error);
+        alert('Помилка читання файлу');
+      }
+      return;
+    }
 
-    // Auto-detect mobile screens to default to Text View
-    const isMobile = window.innerWidth < 768;
-    setViewMode(isMobile ? 'text' : 'document');
+    setInputText('');
+    setLastInputText(null);
+    const version = revision.current;
+    setIsLoading(true);
+    changeMode('analyze');
+    const fileType = file.name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf';
+    setUploadedFile({ id: version, name: file.name, type: fileType, file });
+    setViewMode(window.innerWidth < 768 ? 'text' : 'document');
     setZoom(1.0);
 
     try {
       const data = await api.analyzeFile(file);
-
-      // If the upload was cancelled or replaced in the meantime, abort state updates
-      if (!uploadedFileRef.current || uploadedFileRef.current.name !== file.name) {
-        return;
-      }
-
+      if (version !== revision.current) return;
       if (data.original_text.length >= 5000) {
         alert("Зверніть увагу: завантажений файл містить більше 5000 символів. Для стабільної роботи системи оброблено лише перші 5000 символів.");
       }
-      setInputText(data.original_text);
+      // /analyze/file уже повернув перевірку того самого тексту.
+      setInput({ text: normalize(data.original_text), processed: true });
       setOutputText(data.spellcheck.style_improved + "\n\n--- Короткий зміст ---\n" + data.summary);
       setMistakes(data.spellcheck.mistakes || []);
-      setIgnoredMistakes([]);
     } catch (error) {
+      if (version !== revision.current) return;
       console.error('Error analyzing file:', error);
-      if (uploadedFileRef.current && uploadedFileRef.current.name === file.name) {
-        alert('Помилка аналізу файлу');
-        setUploadedFile(null);
-        setViewMode('text');
-      }
+      alert('Помилка аналізу файлу');
+      setUploadedFile(null);
+      setViewMode('text');
+      setInputText(inputText);
     } finally {
-      if (uploadedFileRef.current && uploadedFileRef.current.name === file.name) {
-        setIsLoading(false);
-      }
+      if (version === revision.current) setIsLoading(false);
     }
   };
 
@@ -466,8 +494,8 @@ export const useTextAnalyzer = () => {
 
     const lengthDifference = suggestion.length - length;
 
-    setMistakes((prev) =>
-      prev
+    setMistakes(
+      mistakes
         .filter(m => m.offset !== mistake.offset)
         .map(m => {
           if (m.offset > mistake.offset) {

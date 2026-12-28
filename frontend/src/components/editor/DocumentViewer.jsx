@@ -24,7 +24,8 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const [isVisible, setIsVisible] = useState(false);
-  const [isRendered, setIsRendered] = useState(false);
+  const [renderedZoom, setRenderedZoom] = useState(null);
+  const isRendered = renderedZoom === zoom;
   const [pageSize, setPageSize] = useState({ width: 595, height: 842 }); // Default A4
   const renderTaskRef = useRef(null);
 
@@ -58,7 +59,9 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
         const viewport = page.getViewport({ scale: 1.0 });
         setPageSize({ width: viewport.width, height: viewport.height });
       }
-    }).catch(err => console.error("Error reading page specifications:", err));
+    }).catch(err => {
+      if (isCurrent) console.error("Error reading page specifications:", err);
+    });
 
     return () => { isCurrent = false; };
   }, [pdfDoc, pageNum]);
@@ -75,7 +78,7 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
         if (!isCurrent) return;
 
         const canvas = canvasRef.current;
-        const context = canvas.getContext('2d');
+        const context = canvas?.getContext('2d');
         if (!canvas || !context) return;
 
         const viewport = page.getViewport({ scale: zoom });
@@ -101,10 +104,10 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
         await renderTaskRef.current.promise;
         
         if (isCurrent) {
-          setIsRendered(true);
+          setRenderedZoom(zoom);
         }
       } catch (err) {
-        if (err.name !== 'RenderingCancelledException') {
+        if (isCurrent && err.name !== 'RenderingCancelledException') {
           console.error("Error during PDF rendering:", err);
         }
       }
@@ -119,11 +122,6 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
       }
     };
   }, [pdfDoc, pageNum, isVisible, zoom]);
-
-  // Reset render state when zoom changes
-  useEffect(() => {
-    setIsRendered(false);
-  }, [zoom]);
 
   const scaledWidth = pageSize.width * zoom;
   const scaledHeight = pageSize.height * zoom;
@@ -175,17 +173,11 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
 const DocxViewer = ({ file, zoom, onError }) => {
   const containerRef = useRef(null);
   const [isLoading, setIsLoading] = useState(true);
-  const onErrorRef = useRef(onError);
-
-  useEffect(() => {
-    onErrorRef.current = onError;
-  }, [onError]);
 
   useEffect(() => {
     if (!file || !containerRef.current) return;
     
     let isCurrent = true;
-    setIsLoading(true);
 
     const render = async () => {
       try {
@@ -205,9 +197,9 @@ const DocxViewer = ({ file, zoom, onError }) => {
           setIsLoading(false);
         }
       } catch (err) {
-        console.error("Error previewing Word document:", err);
-        if (isCurrent && onErrorRef.current) {
-          onErrorRef.current(err);
+        if (isCurrent) {
+          console.error("Error previewing Word document:", err);
+          onError(err);
         }
       }
     };
@@ -217,7 +209,7 @@ const DocxViewer = ({ file, zoom, onError }) => {
     return () => {
       isCurrent = false;
     };
-  }, [file]);
+  }, [file, onError]);
 
   return (
     <div className="relative w-full flex justify-center py-6 bg-background/50 min-h-[500px] overflow-x-auto">
@@ -248,51 +240,26 @@ const DocxViewer = ({ file, zoom, onError }) => {
  */
 export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZoom, onFallbackTextMode, children }) => {
   const [pdfDoc, setPdfDoc] = useState(null);
-  const [numPages, setNumPages] = useState(0);
-  const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [renderError, setRenderError] = useState(null);
 
-  // Initialize and load PDF
+  // EditorArea монтує окремий переглядач для кожного відкриття файла.
   useEffect(() => {
-    if (!uploadedFile || uploadedFile.type !== 'pdf') {
-      setPdfDoc(null);
-      setNumPages(0);
-      setRenderError(null);
-      return;
-    }
+    if (uploadedFile?.type !== 'pdf') return;
 
     let isCurrent = true;
-    setIsLoadingPdf(true);
-    setRenderError(null);
+    let loadingTask;
 
     const loadPdf = async () => {
       try {
-        const fileReader = new FileReader();
-        fileReader.onload = async function() {
-          if (!isCurrent) return;
-          try {
-            const typedarray = new Uint8Array(this.result);
-            const loadingTask = pdfjsLib.getDocument({ data: typedarray });
-            const pdf = await loadingTask.promise;
-            if (isCurrent) {
-              setPdfDoc(pdf);
-              setNumPages(pdf.numPages);
-              setIsLoadingPdf(false);
-            }
-          } catch (err) {
-            console.error("PDF Parsing Error inside FileReader:", err);
-            if (isCurrent) {
-              setRenderError(err);
-              setIsLoadingPdf(false);
-            }
-          }
-        };
-        fileReader.readAsArrayBuffer(uploadedFile.file);
+        const data = await uploadedFile.file.arrayBuffer();
+        if (!isCurrent) return;
+        loadingTask = pdfjsLib.getDocument({ data });
+        const pdf = await loadingTask.promise;
+        if (isCurrent) setPdfDoc(pdf);
       } catch (err) {
-        console.error("Error reading PDF file:", err);
         if (isCurrent) {
+          console.error("Error reading PDF file:", err);
           setRenderError(err);
-          setIsLoadingPdf(false);
         }
       }
     };
@@ -301,6 +268,7 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
 
     return () => {
       isCurrent = false;
+      loadingTask?.destroy();
     };
   }, [uploadedFile]);
 
@@ -464,14 +432,14 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
         ) : (
           <>
             {uploadedFile.type === 'pdf' ? (
-              isLoadingPdf ? (
+              !pdfDoc ? (
                 <div className="flex flex-col items-center justify-center min-h-[400px]">
                   <Loader2 className="w-10 h-10 text-accent-500 animate-spin mb-4" />
                   <p className="text-sm font-medium text-textMuted">Завантаження PDF документа...</p>
                 </div>
               ) : (
                 <div className="flex flex-col items-center select-none bg-background/50 py-4 rounded-xl min-h-[400px]">
-                  {Array.from({ length: numPages }, (_, index) => (
+                  {Array.from({ length: pdfDoc.numPages }, (_, index) => (
                     <PdfPage 
                       key={index + 1}
                       pdfDoc={pdfDoc}

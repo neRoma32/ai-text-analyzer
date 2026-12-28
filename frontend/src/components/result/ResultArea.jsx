@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../../services/api';
-import { Copy, Download, FileText, Trash2, Loader2 } from 'lucide-react';
+import { Copy, FileText, Trash2, Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { ResultActionsPanel } from './ResultActionsPanel';
 

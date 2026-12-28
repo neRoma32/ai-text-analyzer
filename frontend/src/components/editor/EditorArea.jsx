@@ -1,5 +1,5 @@
-import { useRef, useState, useEffect } from 'react';
-import { Trash2, Copy, FileText, Undo2, Loader2 } from 'lucide-react';
+import { useRef, useState, useEffect, useCallback } from 'react';
+import { FileText, Undo2, Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { DocumentViewer } from './DocumentViewer';
 import { ResultActionsPanel } from '../result/ResultActionsPanel';
@@ -36,6 +36,11 @@ export const EditorArea = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
+  const handleClosePopover = useCallback(() => {
+    clearTimeout(closeTimer.current);
+    setPopoverState(prev => prev.open ? { ...prev, open: false } : prev);
+  }, []);
+
   useEffect(() => {
     const handleWindowResize = () => {
       handleClosePopover();
@@ -46,7 +51,7 @@ export const EditorArea = ({
     };
     window.addEventListener('resize', handleWindowResize);
     return () => window.removeEventListener('resize', handleWindowResize);
-  }, []);
+  }, [handleClosePopover]);
 
   // Sync scroll positions when the text content changes to prevent scroll height jumps
   useEffect(() => {
@@ -113,17 +118,7 @@ export const EditorArea = ({
   };
 
   const processFile = (file) => {
-    if (file.name.toLowerCase().endsWith('.txt')) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setText(event.target.result);
-      };
-      reader.onerror = (error) => {
-        console.error('Error reading file:', error);
-        alert('Помилка читання файлу');
-      };
-      reader.readAsText(file);
-    } else if (file.name.toLowerCase().endsWith('.docx') || file.name.toLowerCase().endsWith('.pdf')) {
+    if (/\.(txt|docx|pdf)$/i.test(file.name)) {
       if (onFileUploadAction) {
         onFileUploadAction(file);
       }
@@ -171,18 +166,11 @@ export const EditorArea = ({
   };
 
   const handleMistakeLeave = () => {
-    closeTimer.current = setTimeout(() => {
-      setPopoverState({ ...popoverState, open: false });
-    }, 350);
+    closeTimer.current = setTimeout(handleClosePopover, 350);
   };
 
   const handlePopoverEnter = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
-  };
-
-  const handleClosePopover = () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    setPopoverState({ ...popoverState, open: false });
   };
 
   const handleApplySuggestion = (suggestion) => {
@@ -288,7 +276,6 @@ export const EditorArea = ({
           className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-background/95 backdrop-blur-sm border-2 border-dashed border-accent-500 rounded-2xl m-2 transition-all"
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
         >
           <div className="p-4 bg-accent-100 dark:bg-accent-950/50 text-accent-600 rounded-full mb-3 animate-bounce">
             <FileText className="w-10 h-10" />
@@ -302,6 +289,7 @@ export const EditorArea = ({
       <div className="flex-grow flex flex-col min-h-0">
         {uploadedFile ? (
           <DocumentViewer
+            key={uploadedFile.id}
             uploadedFile={uploadedFile}
             viewMode={viewMode}
             setViewMode={setViewMode}
@@ -326,7 +314,7 @@ export const EditorArea = ({
       </div>
 
       {/* Mistake Popover */}
-      {popoverState.open && activeMistake && (!uploadedFile || viewMode === 'text') && (
+      {popoverState.open && mistakes.includes(activeMistake) && (!uploadedFile || viewMode === 'text') && (
         <div
           className="fixed z-[1300] bg-surface border border-border rounded-xl shadow-soft-dark p-3 min-w-[220px]"
           style={{ top: popoverState.top + 8, left: popoverState.left }}

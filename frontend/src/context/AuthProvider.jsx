@@ -1,6 +1,5 @@
-import { createContext, useContext, useState, useEffect } from 'react';
-
-const AuthContext = createContext(undefined);
+import { useState, useEffect } from 'react';
+import { AuthContext } from './AuthContext';
 
 const USERS_KEY = 'textAnalyzer_users';
 const CURRENT_USER_KEY = 'textAnalyzer_currentUser';
@@ -179,12 +178,4 @@ export const AuthProvider = ({ children }) => {
       {children}
     </AuthContext.Provider>
   );
-};
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
 };

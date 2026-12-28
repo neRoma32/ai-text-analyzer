@@ -105,7 +105,17 @@ $env:GOOGLE_APPLICATION_CREDENTIALS = $null
 
 ---
 
-## Регресійні перевірки
+## Статичні та регресійні перевірки
+
+Ruff 0.17.8 встановлюється тільки в тестове середовище через `backend/requirements-test.txt`. Після [підготовки середовища](docs/TESTING.md#встановлення) запустіть з кореня проєкту в PowerShell
+
+```powershell
+.\backend\.venv-test\Scripts\python.exe -m ruff check --no-cache .
+Set-Location frontend
+npm.cmd run lint
+```
+
+Перевірка Python охоплює сервер, тести й допоміжні скрипти. [Сценарій P05](docs/TESTING.md#як-playwright-перевіряє-запити-p05) звіряє запити під час повторного відкриття файлів, очищення, перемикання режимів і запізнілих відповідей.
 
 [Інструкція з тестування](docs/TESTING.md) охоплює окрему `backend/.venv-test`, швидкі тести pytest без Java, інтеграцію з локальним LanguageTool і сценарій Chrome у dev та після збірки. Перевірки використовують синтетичні дані та mock без ключів. Перегляд PDF перевіряється окремо від експорту, для якого до P06 очікується один `XFAIL` через кирилицю. [Аудит і сумісність залежностей P04](docs/DEPENDENCIES.md).
 

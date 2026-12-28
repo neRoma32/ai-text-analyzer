@@ -4,6 +4,9 @@
 pytest==9.2.0
 httpx2==2.18.2
 
+# Static checks (development only)
+ruff==0.17.8
+
 # Additional transitive dependencies on Windows, CPython 3.14
 httpcore2==2.18.2
 iniconfig==2.3.1

@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import { Mail, ArrowLeft, Loader2, CheckCircle2, Wand2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 
 export const ForgotPassword = () => {
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');

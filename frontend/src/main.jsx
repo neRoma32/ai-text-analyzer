@@ -3,9 +3,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
 
-import { ThemeProvider } from './context/ThemeContext.jsx';
-import { AuthProvider } from './context/AuthContext.jsx';
-import { ToastProvider } from './context/ToastContext.jsx';
+import { ThemeProvider } from './context/ThemeProvider.jsx';
+import { AuthProvider } from './context/AuthProvider.jsx';
+import { ToastProvider } from './context/ToastProvider.jsx';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

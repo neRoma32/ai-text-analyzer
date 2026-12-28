@@ -2,7 +2,7 @@ import { forwardRef } from 'react';
 import clsx from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export const cn = (...classes) => twMerge(clsx(classes));
+const cn = (...classes) => twMerge(clsx(classes));
 
 export const Button = forwardRef(({ 
   className, 

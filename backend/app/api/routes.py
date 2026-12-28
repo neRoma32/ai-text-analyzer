@@ -89,7 +89,7 @@ async def check_grammar(request: SpellCheckRequest):
             )
         )
 
-    except Exception as e:
+    except Exception:
         logger.exception("Spell check failed")
         raise HTTPException(status_code=500, detail="Spell check error")
 
@@ -106,7 +106,7 @@ async def check_grammar_fast(request: SpellCheckRequest):
             corrected_text=corrected_text
         )
 
-    except Exception as e:
+    except Exception:
         logger.exception("Fast spell check failed")
         raise HTTPException(status_code=500, detail="Fast spell check error")
 
@@ -149,7 +149,7 @@ async def translate_text(request: TranslateRequest):
         response.corrected_text = corrected_text
         return response
 
-    except Exception as e:
+    except Exception:
         logger.exception("Translate failed")
         raise HTTPException(status_code=500, detail="Translation error")
 

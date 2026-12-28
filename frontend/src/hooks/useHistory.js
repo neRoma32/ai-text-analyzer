@@ -1,71 +1,59 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+
+function loadHistory(key) {
+  try {
+    const items = JSON.parse(localStorage.getItem(key) || '[]');
+    return { key, items: Array.isArray(items) ? items : [] };
+  } catch (error) {
+    console.error('Failed to load history from localStorage', error);
+    return { key, items: [] };
+  }
+}
 
 export const useHistory = (mode = 'analyze') => {
   const { currentUser } = useAuth();
-  
-  // Scoping history under current user ID and mode, fallback to guest history
-  const historyKey = currentUser 
-    ? `textAnalyzerHistory_${mode}_${currentUser.id}` 
-    : `textAnalyzerHistory_${mode}_guest`;
+  const historyKey = `textAnalyzerHistory_${mode}_${currentUser?.id ?? 'guest'}`;
+  const [history, setHistory] = useState(() => loadHistory(historyKey));
 
-  const [history, setHistory] = useState([]);
+  // Змінюємо список до показу нового режиму, не записуючи чужу історію під новим ключем.
+  if (history.key !== historyKey) {
+    setHistory(loadHistory(historyKey));
+  }
 
-  // Load history whenever the logged-in user changes
   useEffect(() => {
+    if (!history.changed) return;
     try {
-      const storedHistory = localStorage.getItem(historyKey);
-      setHistory(storedHistory ? JSON.parse(storedHistory) : []);
+      localStorage.setItem(history.key, JSON.stringify(history.items));
     } catch (error) {
-      console.error('Failed to load history from localStorage', error);
-      setHistory([]);
+      console.error('Failed to save history to localStorage', error);
     }
-  }, [historyKey]);
+  }, [history]);
 
-  const addHistoryItem = (item) => {
+  // Стабільна залежність автоперекладу. Дублі перевіряємо за актуальним списком.
+  const addHistoryItem = useCallback((item, skipDuplicate = false) => {
     const newItem = {
-      id: Date.now().toString(),
+      // Оригінал і покращення можуть зберегтися в одну мілісекунду.
+      id: crypto.randomUUID?.() ?? Date.now().toString(),
       timestamp: new Date().toISOString(),
       ...item
     };
-    
-    setHistory((prev) => {
-      const newHistory = [newItem, ...prev];
-      const sliced = newHistory.slice(0, 50); // Keep only the last 50 items
-      try {
-        localStorage.setItem(historyKey, JSON.stringify(sliced));
-      } catch (error) {
-        console.error('Failed to save history to localStorage', error);
-      }
-      return sliced;
+    setHistory(prev => {
+      if (prev.key !== historyKey) return prev;
+      if (skipDuplicate && prev.items[0]?.inputText === item.inputText) return prev;
+      return { key: historyKey, items: [newItem, ...prev.items].slice(0, 50), changed: true };
     });
-  };
+  }, [historyKey]);
 
   const deleteHistoryItem = (id) => {
-    setHistory((prev) => {
-      const newHistory = prev.filter(item => item.id !== id);
-      try {
-        localStorage.setItem(historyKey, JSON.stringify(newHistory));
-      } catch (error) {
-        console.error('Failed to save history to localStorage', error);
-      }
-      return newHistory;
-    });
+    setHistory(prev => ({
+      ...prev, items: prev.items.filter(item => item.id !== id), changed: true
+    }));
   };
 
   const clearHistory = () => {
-    setHistory([]);
-    try {
-      localStorage.setItem(historyKey, JSON.stringify([]));
-    } catch (error) {
-      console.error('Failed to clear history in localStorage', error);
-    }
+    setHistory({ key: historyKey, items: [], changed: true });
   };
 
-  return {
-    history,
-    addHistoryItem,
-    deleteHistoryItem,
-    clearHistory
-  };
+  return { history: history.items, addHistoryItem, deleteHistoryItem, clearHistory };
 };

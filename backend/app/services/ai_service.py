@@ -59,7 +59,8 @@ class AIService:
             raw = await self._generate(prompt)
             
             try:
-                import json, re
+                import json
+                import re
                 match = re.search(r'\{.*?\}', raw, re.DOTALL)
                 if match:
                     parsed = json.loads(match.group())
@@ -175,7 +176,8 @@ class AIService:
             )
             raw = await self._generate(prompt)
             try:
-                import json, re
+                import json
+                import re
                 match = re.search(r'\{.*?\}', raw, re.DOTALL)
                 if match:
                     return json.loads(match.group())

@@ -22,6 +22,7 @@ def run():
     with spell_service._tool, TemporaryDirectory() as folder, chdir(folder):
         assert ai_service.use_mock
         Path("sample.docx").write_bytes(make_docx("Український текст. Ґґ Єє Іі Її"))
+        Path("second.docx").write_bytes(make_docx("Інший документ для перевірки."))
         Path("sample.pdf").write_bytes(make_pdf("Sample PDF for import."))
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000))
         thread = threading.Thread(target=server.run)

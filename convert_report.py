@@ -6,8 +6,6 @@ try:
     import docx
     from docx.shared import Inches, Pt, RGBColor
     from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
 except ImportError:
     print("Error: python-docx is required. Please install it using: pip install python-docx")
     sys.exit(1)
@@ -38,6 +36,7 @@ def parse_markdown_to_html(md_text):
     html_out = []
     
     in_code_block = False
+    code_lang = ""
     in_list = False
     in_table = False
     code_content = []
@@ -544,7 +543,6 @@ def build_docx_report(md_text):
     lines = md_text.split("\n")
     
     in_code_block = False
-    in_list = False
     in_table = False
     
     code_content = []
@@ -605,8 +603,6 @@ def build_docx_report(md_text):
             
         # Lists
         if stripped.startswith("- ") or stripped.startswith("* ") or (stripped.startswith("1. ") or re.match(r'^\d+\.\s', stripped)):
-            in_list = True
-            
             # Extract item text
             if stripped.startswith("- ") or stripped.startswith("* "):
                 item_text = stripped[2:]
@@ -616,8 +612,6 @@ def build_docx_report(md_text):
             p = doc.add_paragraph(style='List Bullet')
             add_formatted_run(p, item_text)
             continue
-        else:
-            in_list = False
             
         # Tables
         if stripped.startswith("|"):

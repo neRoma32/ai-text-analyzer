@@ -8,7 +8,7 @@ import { ProfileModal } from '../auth/ProfileModal';
 import { SettingsModal } from '../auth/SettingsModal';
 
 export const HeaderTopBar = ({ onToggleSidebar }) => {
-  const { theme, toggleTheme, accentColor, changeAccent } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const { currentUser, logout } = useAuth();
   const { showToast } = useToast();
 
