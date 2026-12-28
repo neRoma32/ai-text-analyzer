@@ -1,7 +1,7 @@
 # CPython 3.14.7, Windows x64. Install with pip install -r requirements-lock.txt.
 # Direct requirements (backend/requirements.txt)
 fastapi==0.168.5
-fpdf==1.7.2
+fpdf2==2.9.0
 google-generativeai==0.8.6
 language-tool-python==4.0.0
 pydantic==2.14.4
@@ -22,6 +22,7 @@ charset-normalizer==3.5.3
 click==8.5.1
 colorama==0.4.6
 cryptography==51.0.1
+fonttools==4.69.1
 google-ai-generativelanguage==0.6.15
 google-api-core==2.25.2
 google-api-python-client==2.204.1
@@ -36,6 +37,7 @@ httplib2==0.32.1
 idna==3.22
 lxml==6.2.1
 opentelemetry-api==1.46.2
+pillow==13.0.0
 proto-plus==1.28.2
 protobuf==5.29.6
 psutil==7.2.2

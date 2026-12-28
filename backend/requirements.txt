@@ -6,6 +6,6 @@ google-generativeai
 requests
 python-docx
 python-multipart
-fpdf
+fpdf2
 language_tool_python
 pypdf

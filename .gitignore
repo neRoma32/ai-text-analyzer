@@ -11,6 +11,8 @@ node_modules/
 dist/
 
 # Temporary documents
+/.local-artifacts/p06/
+/.local-backups/
 /backend/temp_reports/
 /backend/temp_uploads/
 

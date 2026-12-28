@@ -112,6 +112,7 @@ async function analyze(page, stable) {
     ])
     assert.equal(download.suggestedFilename(), 'AI_Report.' + ext)
     assert.equal(await download.failure(), null)
+    if (ext === 'pdf') await download.saveAs('export.pdf')
   }
   await stable('downloads', 'report/word', 'report/pdf')
 }
@@ -136,7 +137,7 @@ async function openFile(page, stable, name, text) {
     const worker = page.workers().find(w => new URL(w.url()).pathname.includes('pdf.worker'))
     assert.ok(worker, 'PDF.js worker did not start')
     assert.equal(new URL(worker.url()).origin, ui)
-    // У тестовому PDF є один рядок на білій сторінці. Порожній canvas не пройде.
+    // Перевіряємо ділянки тексту й біле тло. Порожній canvas не пройде.
     const pixels = await page.locator('canvas').first().evaluate(canvas => {
       const { width, height } = canvas
       const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
@@ -151,7 +152,16 @@ async function openFile(page, stable, name, text) {
     })
     console.log('PDF worker and canvas', pixels)
     assert.ok(pixels.ink > 50 && pixels.paper > pixels.width * pixels.height * 0.9)
-    await capture(page, 'pdf')
+    if (name === 'export.pdf') {
+      assert.ok(pixels.ink > 1000)
+      if (process.env.TEST_SCREENSHOT_DIR) {
+        await page.locator('canvas').first().screenshot({
+          path: path.join(process.env.TEST_SCREENSHOT_DIR, 'export.png'),
+        })
+      }
+    } else {
+      await capture(page, 'pdf')
+    }
     await page.getByTitle('Збільшити', { exact: true }).click()
     await page.waitForFunction(width => {
       const canvas = document.querySelector('canvas')
@@ -318,6 +328,13 @@ async function main() {
     await modes(page, stable)
     await lateResponses(page, stable)
     await transformedHistory(page, stable)
+    const report = [
+      'Помилкка текссті люблю',
+      'Characters: ' + sample.length,
+      'Words: ' + sample.split(' ').length,
+      sample,
+    ].join('\n')
+    await openFile(page, stable, 'export.pdf', report)
     assert.deepEqual(errors, [], 'Browser errors: ' + errors.join(' | '))
   } finally {
     await browser.close()
