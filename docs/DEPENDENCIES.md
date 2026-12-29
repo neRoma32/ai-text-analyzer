@@ -1,5 +1,26 @@
 # Залежності й сумісність
 
+<a id="p08"></a>
+
+## P08 · Google Gen AI SDK
+
+29.12.2026 · Попередня підготовка · [Перевірки P08](PROJECT_STATUS.md#p08) · [Налаштування та офіційні джерела](AI_CONFIGURATION.md)
+
+Перевірено [метадані PyPI](https://pypi.org/pypi/google-genai/3.12.0/json) і встановлено стабільний [google-genai 3.12.0](https://pypi.org/project/google-genai/3.12.0/) від 18.12.2026 для Python ≥3.11. На Windows x64 залишено CPython 3.14.7. Прямі вимоги й точні версії див. у [requirements.txt](../backend/requirements.txt), [requirements-lock.txt](../backend/requirements-lock.txt) і [requirements-test.txt](../backend/requirements-test.txt).
+
+| Зміна | Пакети |
+|---|---|
+| Прямі | Заміна google-generativeai 0.8.6 на google-genai 3.12.0. Додано httpx2 2.18.2, бо сервер сам розширює асинхронний транспорт SDK та обробляє тайм-аути. |
+| Перенесено з тестів | httpx2, httpcore2 2.18.2 і truststore 0.10.5 збережено у версіях P03. |
+| Нові транзитивні пакети SDK | distro 1.9.0, sniffio 1.3.1, tenacity 9.1.4, websockets 17.4. SQLite входить до Python. |
+| Більше не потрібні | google-ai-generativelanguage, google-api-core, google-api-python-client, google-auth-httplib2, googleapis-common-protos, grpcio, grpcio-status, httplib2, proto-plus, protobuf, pyparsing, uritemplate. Google Auth 2.63.7 залишається залежністю нового SDK. |
+
+Для розрахунку дерева pip використав прямі вимоги та обмеження на наявні версії P07, окрім замінюваного SDK. Отримано 12 прямих і 32 транзитивні пакети. Збережено 36 версій старого runtime і три з тестового набору. Кількість без pip змінилася з 49 до 44 для запуску та з 58 до 50 для тестів. Інших оновлень не було. Чисте встановлення не потребує жодної версії grpcio, обмеження Windows для старого дерева описано у [P02](PROJECT_STATUS.md#p02).
+
+У двох ізольованих середовищах і повторно в робочих `.venv` та `.venv-test` встановлено зафіксовані пакети з одного локального набору wheel без мережі через `--no-index --find-links`. Звірено повні списки пакетів, імпорти й `pip check`. Версії фіксовані для перевіреної платформи, хеші архівів не закріплено.
+
+Перед оновленням робочих середовищ обидва попередні каталоги перенесено до `.local-backups/p08-before-25a582e/`. Для відновлення зупиніть Backend і тести, відкладіть нові середовища окремо й поверніть обидва каталоги до `backend` разом із сумісним кодом `25a582e`. Копії попередніх етапів залишено. Середовища, файли бюджету та локальні матеріали тестів ігноруються Git.
+
 <a id="p06"></a>
 
 ## P06 · Український PDF

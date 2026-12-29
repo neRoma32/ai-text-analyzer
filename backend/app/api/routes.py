@@ -21,7 +21,7 @@ from app.schemas.text import (
     TextResponse,
     TranslateRequest,
 )
-from app.services.ai_service import ai_service
+from app.services.ai_service import MESSAGES, ai_service
 from app.services.file_reader_service import file_reader_service
 from app.services.report_service import report_service
 from app.services.spellcheck_service import spell_service
@@ -67,11 +67,25 @@ def metadata(mode, **components):
 
 
 @router.get("/modes")
-def modes():
+def modes(response: Response):
+    response.headers["Cache-Control"] = "no-store"
     return {
         "default": ai_service.default_mode,
         "mock": ai_service.use_mock,
-        "cloud": ai_service.model is not None,
+        "cloud": ai_service.usage().code is None,
+    }
+
+
+@router.get("/usage")
+def usage(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    status = ai_service.usage()
+    return {
+        "used": status.used,
+        "limit": ai_service.ledger.daily if status.used is not None else None,
+        "code": status.code,
+        "message": MESSAGES.get(status.code),
+        "retry_at": status.retry_at,
     }
 
 
@@ -79,7 +93,7 @@ def modes():
 async def check_grammar(request: SpellCheckRequest):
     text = request.text
     check_length(text)
-    ai = ai_service.for_request(request)
+    ai = await ai_service.for_request(request)
     corrected, mistakes, spell = spelling(text)
     (style, style_info), (analysis, analysis_info), (title, title_info) = await asyncio.gather(
         ai.run(ai.improve_style, text),
@@ -109,7 +123,7 @@ async def check_grammar_fast(request: SpellCheckRequest):
 async def transform(request, response, action):
     text = request.text
     check_length(text)
-    ai = ai_service.for_request(request)
+    ai = await ai_service.for_request(request)
     if action == "translate":
         result, info = await ai.run(ai.translate, text, request.target_language)
     elif action in ("summarize", "expand"):
@@ -120,7 +134,7 @@ async def transform(request, response, action):
         result, info = await ai.run(method, text)
 
     if info.source == "unavailable":
-        response.status_code = 403
+        response.status_code = 429 if info.code in {"frequency", "budget", "action_limit"} else 403
     elif info.source == "error":
         response.status_code = {"timeout": 504, "rate_limit": 429, "unavailable": 503}.get(info.code, 502)
     translation = result if action == "translate" else None
@@ -171,7 +185,7 @@ async def report(request, background_tasks, generate, extension, media_type):
     title = request.custom_title
     source = "local"
     if not title or not title.strip():
-        ai = ai_service.for_request(request, automatic=True)
+        ai = await ai_service.for_request(request, automatic=True)
         if ai.mode == "mock" and not ai.blocked:
             title, info = await ai.run(ai.generate_title, request.text)
             source = info.source
@@ -226,7 +240,7 @@ async def analyze_file(
 
     text = text[:5000]
     corrected, mistakes, spell = spelling(text)
-    ai = ai_service.for_request(ProcessingOptions(mode=mode, private=private), automatic=True)
+    ai = await ai_service.for_request(ProcessingOptions(mode=mode, private=private), automatic=True)
     summary, summary_info = await ai.run(ai.describe_text, text)
     style, style_info = await ai.run(ai.improve_style, text)
     return FileAnalysisResponse(

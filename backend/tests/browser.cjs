@@ -450,17 +450,85 @@ async function localWithoutKeys(page, stable) {
   await stable('local translation disabled')
 }
 
+async function checkBudget(page, stable, status) {
+  const dialog = page.getByRole('dialog')
+  const cloud = dialog.getByRole('radio', { name: /^Хмарний/ })
+  const refresh = dialog.getByRole('button', { name: 'Оновити ліміт' })
+  async function captureBudget(name) {
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+    if (!process.env.P08_SCREENSHOT_DIR) return
+    await page.mouse.move(0, 0)
+    await dialog.screenshot({ path: path.join(process.env.P08_SCREENSHOT_DIR, name + '.png'),
+      animations: 'disabled', caret: 'hide' })
+  }
+  async function theme(dark) {
+    if (await page.locator('html.dark').count() !== Number(dark)) {
+      await page.getByTitle('Змінити тему').click()
+    }
+    await page.locator(dark ? 'html.dark' : 'html:not(.dark)').waitFor()
+  }
+  await theme(false)
+  await modeButton(page).focus()
+  await page.keyboard.press('Enter')
+  await dialog.getByText('Запити ШІ сьогодні — 2 із 8').waitFor()
+  await dialog.getByText(/Квота Google може відрізнятися/).waitFor()
+  assert.ok(await cloud.isEnabled())
+  await captureBudget('01-available-light')
+  await page.keyboard.press('Escape')
+  await theme(true)
+  const midnight = new Date()
+  midnight.setHours(24, 0, 0, 0)
+  Object.assign(status, { code: 'budget', used: 8, retry_at: midnight.getTime() / 1000,
+    message: 'Вичерпано локальний добовий ліміт запитів ШІ.' })
+  await modeButton(page).click()
+  await dialog.getByText(status.message).waitFor()
+  await dialog.getByText('Запити ШІ сьогодні — 8 із 8').waitFor()
+  assert.ok(await cloud.isDisabled())
+  await captureBudget('02-budget-dark')
+  Object.assign(status, { code: 'frequency', used: 3, retry_at: Math.floor(Date.now() / 1000) + 60,
+    message: 'Досягнуто локального обмеження частоти запитів ШІ.' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await refresh.focus()
+  await page.keyboard.press('Enter')
+  await dialog.getByText(status.message).waitFor()
+  await dialog.locator('time').waitFor()
+  assert.ok(await cloud.isDisabled())
+  await captureBudget('03-frequency-narrow')
+  Object.assign(status, { code: 'tariff', used: null, limit: null, retry_at: null,
+    message: 'Сервер не підтвердив безкоштовний тариф і перелік моделей.' })
+  await refresh.click()
+  await dialog.getByText(status.message).waitFor()
+  assert.ok(await cloud.isDisabled())
+  assert.equal(await dialog.locator('time').count(), 0)
+  await captureBudget('04-unavailable-narrow')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  Object.assign(status, { code: null, used: 2, limit: 8, message: null })
+  await stable('budget, frequency and unavailable cloud')
+}
+
 // Сервер має нуль ключів і відхилить будь-який реальний хмарний запит.
 // Для інтерфейсу замінюємо тільки відповіді локального HTTP API.
 async function cloudInterface(page, stable) {
   const base = api + '/api/v1/'
   const editor = editorField(page)
+  const status = { used: 2, limit: 8, code: null, message: null, retry_at: null }
+  let usageRequests = 0
+  await page.route(base + 'usage', route => {
+    assert.equal(route.request().method(), 'GET')
+    assert.equal(route.request().postData(), null)
+    usageRequests++
+    return route.fulfill({ json: status, headers: { 'Access-Control-Allow-Origin': ui } })
+  })
   await page.route(base + 'modes', route => route.fulfill({
     json: { default: 'local', mock: false, cloud: true },
     headers: { 'Access-Control-Allow-Origin': ui },
   }))
   await page.reload()
   await modeButton(page).waitFor()
+  await checkBudget(page, stable, status)
+  assert.equal(usageRequests, 4)
   await chooseMode(page, 'Хмарний ШІ')
   await post(page, 'check/fast', () => editor.fill(sample))
   await translator(page).click()
@@ -493,6 +561,10 @@ async function cloudInterface(page, stable) {
   const output = page.getByPlaceholder("Тут з'явиться результат...")
   await stable('consented translation', 'translate')
   assert.equal(await output.inputValue(), translated)
+  status.used++
+  await modeButton(page).click()
+  await page.getByText('Запити ШІ сьогодні — 3 із 8').waitFor()
+  await page.keyboard.press('Escape')
   await page.getByTitle(sample, { exact: true }).click()
   await stable('cloud history without resubmission')
   assert.equal(await output.inputValue(), translated)
@@ -521,6 +593,7 @@ async function cloudInterface(page, stable) {
   await page.getByText(/Частковий результат.*503/).waitFor({ state: 'hidden' })
   await page.locator('mark').first().waitFor()
   await stable('privacy after cloud error', 'check/fast')
+  assert.equal(usageRequests, 7)
 }
 
 async function main() {

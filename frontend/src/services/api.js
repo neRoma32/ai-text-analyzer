@@ -9,6 +9,7 @@ async function post(path, text, options) {
 
 export const api = {
   modes: async () => (await client.get('modes', { timeout: 4000 })).data,
+  usage: async signal => (await client.get('usage', { signal, timeout: 4000 })).data,
   checkGrammar: (text, options) => post('check', text, options),
   fastCheck: text => post('check/fast', text, { mode: 'local' }),
   translate: (text, target, options) => post('translate', text, { ...options, target_language: target }),

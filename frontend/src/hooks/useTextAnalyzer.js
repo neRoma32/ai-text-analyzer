@@ -3,12 +3,12 @@ import { api } from '../services/api';
 import { useHistory } from './useHistory';
 
 const normalize = text => text.replace(/\r\n/g, '\n');
-const checkDetails = 'правопис локально, стиль, аналіз і заголовок у Gemini (три запити)';
+const checkDetails = 'правопис локально, стиль, аналіз і заголовок у Gemini (до трьох запитів без урахування повторів)';
 
 function authorize(processing, action) {
   if (processing.mode !== 'cloud') return processing;
   if (processing.private || !window.confirm(
-    `Дія «${action}». Дозволити передати текст або його частини зовнішньому сервісу Google Gemini для цієї дії? Вона може використати квоту.`
+    `Дія «${action}». Дозволити передати текст або його частини зовнішньому сервісу Google Gemini для цієї дії? Кожна спроба витрачає ліміт. За помилки 503 сервер може повторити запит один раз, якщо це налаштовано.`
   )) return null;
   return { ...processing, cloud_consent: true };
 }

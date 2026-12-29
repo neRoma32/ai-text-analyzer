@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field, StrictBool
-from typing import Literal, Optional, List
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
+from typing import Annotated, Literal, Optional, List
 
 Mode = Literal["local", "mock", "cloud"]
 
@@ -36,10 +36,36 @@ class SpellCheckResult(BaseModel):
     mistakes: List[Mistake]
 
 
-class AIAnalysisResult(BaseModel):
+class StructuredResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+
+class AIAnalysisResult(StructuredResult):
     style: Literal["Офіційний", "Нейтральний", "Розмовний"]
     tonality: Literal["Позитивний", "Нейтральний", "Негативний"]
     complexity: Literal["A1", "A2", "B1", "B2", "C1", "C2"]
+
+
+DocumentText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
+Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class Translation(StructuredResult):
+    corrected: DocumentText
+    translated: DocumentText
+
+
+class Keywords(StructuredResult):
+    keywords: list[Keyword] = Field(min_length=5, max_length=10)
+
+    @field_validator("keywords")
+    @classmethod
+    def distinct_phrases(cls, values):
+        if len({value.casefold() for value in values}) != len(values):
+            raise ValueError
+        if any("," in value or len(value.splitlines()) != 1 for value in values):
+            raise ValueError
+        return values
 
 
 class DetailedSpellCheckResponse(ProcessingResponse):

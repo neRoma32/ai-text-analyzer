@@ -2,7 +2,8 @@ fastapi
 uvicorn
 pydantic
 python-dotenv
-google-generativeai
+google-genai
+httpx2
 requests
 python-docx
 python-multipart

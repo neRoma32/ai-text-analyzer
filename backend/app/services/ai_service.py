@@ -1,30 +1,50 @@
 import asyncio
-import json
+import re
 from dataclasses import dataclass
 
-import google.generativeai as genai
-from google.api_core import exceptions
+import httpx2
+from google.genai import errors
 
-from app.core.config import settings
-from app.schemas.text import AIAnalysisResult, Component, Mode, ProcessingOptions
+from app.core.config import OPERATIONS, settings
+from app.schemas.text import AIAnalysisResult, Component, Keywords, Mode, ProcessingOptions, Translation
+from app.services.ai_usage import Denied, Usage, UsageLedger
+from app.services.gemini import ActionBudget, BlockedResponse, GeminiProvider
+
+
+def cloud_restriction(config):
+    if config.USE_MOCK_AI or not config.ALLOW_CLOUD_AI:
+        return "disabled"
+    if not config.GEMINI_API_KEY.strip():
+        return "no_key"
+    if config.AI_TIER != "free":
+        return "tariff"
+    for name in OPERATIONS:
+        model = config.MODELS.get(name, "")
+        if model not in config.AI_FREE_MODELS or not re.fullmatch(r"gemini-[a-zA-Z0-9._-]+", model):
+            return "tariff"
+    if not config.AI_MAX_ATTEMPTS or not config.AI_ACTION_LIMIT:
+        return "zero_budget"
+    return None
 
 
 class AIService:
-    """Серверні можливості визначаються один раз під час запуску."""
-
-    def __init__(self, config=settings):
+    def __init__(self, config=settings, *, provider=None, ledger=None):
+        self.config = config
         self.use_mock = config.USE_MOCK_AI
-        self.allow_cloud = config.ALLOW_CLOUD_AI and not self.use_mock
-        self.model = None
-        if self.allow_cloud and config.GEMINI_API_KEY.strip():
-            genai.configure(api_key=config.GEMINI_API_KEY)
-            self.model = genai.GenerativeModel(config.GEMINI_MODEL_NAME)
+        self.restriction = cloud_restriction(config)
+        self.ledger = ledger or UsageLedger(config)
+        self.provider = provider or GeminiProvider(config)
 
     @property
     def default_mode(self):
         return "mock" if self.use_mock else "local"
 
-    def for_request(self, options: ProcessingOptions, *, automatic=False):
+    def usage(self):
+        if self.restriction:
+            return Usage(None, self.restriction)
+        return self.ledger.status()
+
+    async def for_request(self, options: ProcessingOptions, *, automatic=False):
         mode = options.mode or self.default_mode
         if mode == "local":
             return AIRequest(mode, blocked="local")
@@ -32,13 +52,17 @@ class AIService:
             return AIRequest(mode, blocked=None if self.use_mock else "disabled")
         if automatic or options.private:
             return AIRequest(mode, blocked="private" if options.private else "automatic")
-        if not self.allow_cloud:
-            return AIRequest(mode, blocked="disabled")
-        if self.model is None:
-            return AIRequest(mode, blocked="no_key")
+        if self.restriction:
+            return AIRequest(mode, blocked=self.restriction)
         if not options.cloud_consent:
             return AIRequest(mode, blocked="consent")
-        return AIRequest(mode, model=self.model)
+        # Не створюємо клієнт за вичерпаного бюджету. Остаточна перевірка в транспорті.
+        status = await asyncio.to_thread(self.ledger.status)
+        if status.code:
+            return AIRequest(mode, blocked=status.code)
+        return AIRequest(mode, provider=self.provider, action=ActionBudget(
+            self.ledger, self.config.AI_ACTION_LIMIT,
+        ))
 
 
 MESSAGES = {
@@ -49,34 +73,48 @@ MESSAGES = {
     "private": "Приватність увімкнено. Надсилання тексту в хмару заборонено.",
     "automatic": "Відкриття та експорт документів не запускають хмарний ШІ.",
     "timeout": "Час очікування відповіді ШІ минув. Спробуйте пізніше.",
-    "rate_limit": "Вичерпано ліміт запитів ШІ (429). Спробуйте пізніше.",
+    "rate_limit": "Google обмежив запити (429). Спробуйте пізніше.",
     "unavailable": "Сервіс ШІ тимчасово недоступний (503). Спробуйте пізніше.",
     "invalid": "Сервіс ШІ повернув порожню або некоректну відповідь.",
     "provider": "Не вдалося отримати відповідь сервісу ШІ. Спробуйте пізніше.",
+    "tariff": "Сервер не підтвердив безкоштовний тариф і перелік моделей.",
+    "zero_budget": "Локальний бюджет хмарних запитів вимкнено.",
+    "budget": "Вичерпано локальний добовий ліміт запитів ШІ.",
+    "frequency": "Досягнуто локального обмеження частоти запитів ШІ.",
+    "action_limit": "Досягнуто ліміту запитів для цієї дії.",
+    "storage": "Не вдалося перевірити локальні ліміти. Хмарні запити призупинено.",
+    "bad_request": "Google відхилив параметри запиту (400).",
+    "unauthorized": "Google не підтвердив ключ сервера (401).",
+    "forbidden": "Google заборонив доступ до моделі (403).",
+    "blocked": "Google заблокував запит або відповідь.",
     "template": "Не вдалося сформувати демонстраційний шаблон.",
 }
 
 
 @dataclass(frozen=True)
 class AIRequest:
-    """Доступ до моделі є тільки в дозволеного запиту."""
-
     mode: Mode
     blocked: str | None = None
-    model: genai.GenerativeModel | None = None
+    provider: GeminiProvider | None = None
+    action: ActionBudget | None = None
 
     async def run(self, operation, *args):
-        if self.blocked:
-            return None, Component(source="unavailable", code=self.blocked, message=MESSAGES[self.blocked])
         try:
+            if self.blocked:
+                raise Denied(self.blocked)
             result = await operation(*args)
             return result, Component(source=self.mode)
-        except (TimeoutError, exceptions.DeadlineExceeded):
+        except Denied as exc:
+            return None, Component(source="unavailable", code=exc.code, message=MESSAGES[exc.code])
+        except (TimeoutError, httpx2.TimeoutException):
             code = "timeout"
-        except exceptions.TooManyRequests:
-            code = "rate_limit"
-        except exceptions.ServiceUnavailable:
-            code = "unavailable"
+        except errors.APIError as exc:
+            code = {
+                400: "bad_request", 401: "unauthorized", 403: "forbidden",
+                429: "rate_limit", 503: "unavailable", 504: "timeout",
+            }.get(exc.code, "provider")
+        except BlockedResponse:
+            code = "blocked"
         except (ValueError, TypeError, AttributeError):
             code = "invalid"
         except Exception:
@@ -84,16 +122,20 @@ class AIRequest:
         # Виняток SDK може містити запит або відповідь. Не записуємо його в журнал.
         return None, Component(source="error", code=code, message=MESSAGES[code])
 
-    async def _generate(self, prompt: str) -> str:
-        if self.model is None:
-            raise RuntimeError("Cloud access denied")
-        async with asyncio.timeout(30):
-            response = await self.model.generate_content_async(
-                prompt, request_options={"timeout": 30, "retry": None}
-            )
-        if not isinstance(response.text, str) or not response.text.strip():
+    async def _generate(self, operation, prompt, schema=None):
+        if self.provider is None or self.action is None:
+            raise Denied("disabled")
+        raw = await self.provider.generate(operation, prompt, schema, self.action)
+        if not isinstance(raw, str) or not raw.strip():
             raise ValueError
-        return response.text.strip()
+        if schema:
+            return schema.model_validate_json(raw)
+        text = raw.strip()
+        if len(text) > {"title": 160, "describe": 1500, "summarize": 5000}.get(operation, 20000):
+            raise ValueError
+        if operation == "title" and (len(text.split()) > 6 or len(text.splitlines()) != 1):
+            raise ValueError
+        return text
 
     async def improve_style(self, text: str) -> str:
         if self.mode == "mock":
@@ -109,7 +151,7 @@ class AIRequest:
             "Поверни лише відредагований текст без лапок.\n\n"
             f"Текст:\n{text}"
         )
-        return await self._generate(prompt)
+        return await self._generate("style", prompt)
 
     async def translate(self, text: str, target_lang: str) -> dict:
         if self.mode == "mock":
@@ -126,13 +168,8 @@ class AIRequest:
             "Відповідь має бути ТІЛЬКИ валідним JSON-об'єктом без будь-яких markdown-тегів (наприклад, без ```json) чи додаткових пояснень.\n\n"
             f"Текст:\n{text}"
         )
-        data = json.loads(await self._generate(prompt))
-        if not isinstance(data, dict) or not all(
-            isinstance(data.get(key), str) and data[key].strip()
-            for key in ("corrected", "translated")
-        ):
-            raise ValueError
-        return data
+        result = await self._generate("translate", prompt, Translation)
+        return result.model_dump()
 
     async def summarize(self, text: str, percentage: int = None) -> str:
         if self.mode == "mock":
@@ -150,7 +187,7 @@ class AIRequest:
             "Поверни лише скорочений текст.\n\n"
             f"Текст:\n{text}"
         )
-        return await self._generate(prompt)
+        return await self._generate("summarize", prompt)
 
     async def expand(self, text: str, percentage: int = None) -> str:
         if self.mode == "mock":
@@ -168,7 +205,7 @@ class AIRequest:
             "Поверни лише розширений текст.\n\n"
             f"Текст:\n{text}"
         )
-        return await self._generate(prompt)
+        return await self._generate("expand", prompt)
 
     async def rewrite(self, text: str) -> str:
         if self.mode == "mock":
@@ -185,7 +222,7 @@ class AIRequest:
             "Поверни лише переписаний текст.\n\n"
             f"Текст:\n{text}"
         )
-        return await self._generate(prompt)
+        return await self._generate("rewrite", prompt)
 
     async def generate_title(self, text: str) -> str:
         if self.mode == "mock":
@@ -202,7 +239,7 @@ class AIRequest:
             "Поверни лише заголовок.\n\n"
             f"Текст:\n{text[:1000]}"
         )
-        return await self._generate(prompt)
+        return await self._generate("title", prompt)
 
     async def analyze_text(self, text: str) -> dict:
         if self.mode == "mock":
@@ -216,7 +253,8 @@ class AIRequest:
             "Відповідь має бути ТІЛЬКИ у форматі: {\"style\": \"...\", \"tonality\": \"...\", \"complexity\": \"...\"}\n\n"
             f"Текст:\n{text[:2000]}"
         )
-        return AIAnalysisResult.model_validate_json(await self._generate(prompt)).model_dump()
+        result = await self._generate("analysis", prompt, AIAnalysisResult)
+        return result.model_dump()
 
     async def get_keywords(self, text: str) -> str:
         if self.mode == "mock":
@@ -226,11 +264,12 @@ class AIRequest:
             "Вимоги:\n"
             "- лише найважливіші поняття\n"
             "- та сама мова, що й у тексті\n"
-            "- поверни список через кому, без нумерації\n"
+            "- поверни JSON з масивом keywords без повторів, ком і нумерації\n"
             "- без пояснень\n\n"
             f"Текст:\n{text[:2000]}"
         )
-        return await self._generate(prompt)
+        result = await self._generate("keywords", prompt, Keywords)
+        return ", ".join(result.keywords)
 
     async def describe_text(self, text: str) -> str:
         if self.mode == "mock":
@@ -246,11 +285,10 @@ class AIRequest:
             "Поверни лише опис.\n\n"
             f"Текст:\n{text[:1500]}"
         )
-        return await self._generate(prompt)
+        return await self._generate("describe", prompt)
 
     # Демонстраційні шаблони доступні лише в режимі mock.
     def _mock_improve_style(self, text: str) -> str:
-        import re
         improved = text
         improved = re.sub(r'\bбуло зроблено\b', 'здійснено', improved)
         improved = re.sub(r'\bв якості\b', 'як', improved)

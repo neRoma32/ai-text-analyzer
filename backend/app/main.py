@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -7,11 +8,20 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.api import routes
 
-app = FastAPI(title=settings.PROJECT_NAME)
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        await routes.ai_service.provider.close()
+
+
+app = FastAPI(title=settings.PROJECT_NAME, lifespan=lifespan)
 
 # Попередження бібліотек про заголовки PDF і відсутні гліфи містять фрагменти файлів.
 # Застосунок повідомляє про помилки читання та запису окремо, без цих даних.
-for name in ("pypdf", "fpdf"):
+for name in ("pypdf", "fpdf", "google_genai", "google.genai"):
     logging.getLogger(name).setLevel(logging.CRITICAL)
 
 app.add_middleware(

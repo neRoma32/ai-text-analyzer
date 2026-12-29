@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, Cloud, LockKeyhole, Monitor, Presentation, X } from 'lucide-react';
+import { ChevronDown, Cloud, LockKeyhole, Monitor, Presentation, RefreshCw, X } from 'lucide-react';
+import { api } from '../../services/api';
 import { modeNames, resultSource } from '../../services/processing';
 import { Button } from '../ui/Button';
 
@@ -13,8 +14,31 @@ const parts = {
   analysis: 'Аналіз', title: 'Заголовок', style: 'Стиль', summary: 'Опис',
 };
 
-function ModeDialog({ dialog, processing, capabilities, onChange }) {
+function CloudBudget({ usage, refresh }) {
+  const retry = usage?.retry_at ? new Date(Math.ceil(usage.retry_at) * 1000) : null;
+  return (
+    <div className="mt-2 rounded-xl bg-surfaceHover px-3 py-2 text-sm" aria-live="polite">
+      <div className="flex items-center justify-between gap-2">
+        <strong>{Number.isInteger(usage?.used)
+          ? `Запити ШІ сьогодні — ${usage.used} із ${usage.limit}`
+          : usage ? 'Хмарні запити' : 'Перевіряємо ліміт…'}</strong>
+        <button type="button" aria-label="Оновити ліміт" disabled={!usage} onClick={refresh}
+          className="shrink-0 p-2 rounded-lg hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent-500">
+          <RefreshCw className="w-4 h-4" />
+        </button>
+      </div>
+      {Number.isInteger(usage?.used) && <p>Локальний ліміт застосунку. Квота Google може відрізнятися.</p>}
+      {usage?.message && <p className="mt-1 font-medium text-amber-800 dark:text-amber-300">{usage.message}</p>}
+      {retry && <p>Наступна спроба з <time dateTime={retry.toISOString()}>
+        {retry.toLocaleString('uk-UA')}
+      </time></p>}
+    </div>
+  );
+}
+
+function ModeDialog({ dialog, processing, capabilities, onChange, usage, refresh }) {
   const [draft, setDraft] = useState(processing);
+  const blockedCloud = !usage || !!usage.code || capabilities.offline;
   return (
     <dialog ref={dialog} onClose={() => setDraft(processing)} aria-labelledby="modes-heading"
       className="w-[min(460px,92vw)] rounded-2xl border border-border bg-surface text-text shadow-xl backdrop:bg-black/45 p-5">
@@ -27,7 +51,7 @@ function ModeDialog({ dialog, processing, capabilities, onChange }) {
         <fieldset className="space-y-2">
           <legend className="sr-only">Режим обробки</legend>
           {Object.entries(modeNames).map(([key, name]) => {
-            const blocked = key !== 'local' && !capabilities?.[key];
+            const blocked = key === 'cloud' ? blockedCloud : key !== 'local' && !capabilities?.[key];
             const privateBlock = key === 'cloud' && draft.private;
             return (
               <label key={key} className={`flex items-start gap-3 rounded-xl border p-3 text-sm
@@ -38,12 +62,15 @@ function ModeDialog({ dialog, processing, capabilities, onChange }) {
                 <span>
                   <strong className="block mb-0.5">{name}</strong>
                   {privateBlock ? 'Недоступно за ввімкненої приватності.' :
-                    blocked ? 'Сервер не надає цей режим.' : hints[key]}
+                    blocked && (key !== 'cloud' || usage?.code === 'disabled')
+                      ? 'Сервер не надає цей режим.' : hints[key]}
                 </span>
               </label>
             );
           })}
         </fieldset>
+        {!draft.private && usage?.code !== 'disabled' &&
+          <CloudBudget usage={usage} refresh={refresh} />}
         <label className="flex gap-3 my-4 text-sm cursor-pointer">
           <input type="checkbox" className="mt-1 shrink-0" checked={draft.private}
             onChange={event => setDraft({
@@ -60,7 +87,7 @@ function ModeDialog({ dialog, processing, capabilities, onChange }) {
         </p>
         <div className="mt-4 flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => dialog.current.close()}>Скасувати</Button>
-          <Button type="submit">Застосувати</Button>
+          <Button type="submit" disabled={draft.mode === 'cloud' && blockedCloud}>Застосувати</Button>
         </div>
       </form>
     </dialog>
@@ -69,6 +96,22 @@ function ModeDialog({ dialog, processing, capabilities, onChange }) {
 
 export function ProcessingBar({ processing, onChange, capabilities, error, result, spelling }) {
   const dialog = useRef(null);
+  const pending = useRef(null);
+  const [usage, setUsage] = useState(null);
+  async function refresh() {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setUsage(null);
+    try {
+      const status = await api.usage(controller.signal);
+      if (!controller.signal.aborted) setUsage(status);
+    } catch {
+      if (!controller.signal.aborted) {
+        setUsage({ code: 'offline', message: 'Не вдалося перевірити ліміт. Хмарні дії недоступні.' });
+      }
+    }
+  }
   const Icon = icons[processing.mode];
   const failures = Object.entries(result.components || {})
     .filter(([key, part]) => parts[key] && (part.source === 'error' ||
@@ -79,6 +122,7 @@ export function ProcessingBar({ processing, onChange, capabilities, error, resul
       <div className="flex gap-x-4 gap-y-2 flex-wrap items-center">
         <button className="inline-flex items-center gap-2 bg-surface border border-border rounded-xl px-3 py-2 font-semibold hover:bg-surfaceHover focus-visible:ring-2 focus-visible:ring-accent-500"
           aria-haspopup="dialog" onClick={() => {
+            refresh();
             dialog.current.showModal();
           }}>
           <Icon className="h-4 w-4" />{modeNames[processing.mode]}<ChevronDown className="h-4 w-4" />
@@ -104,7 +148,8 @@ export function ProcessingBar({ processing, onChange, capabilities, error, resul
           {error || spelling.message}
         </p>}
       </div>
-      <ModeDialog dialog={dialog} processing={processing} capabilities={capabilities} onChange={onChange} />
+      <ModeDialog dialog={dialog} processing={processing} capabilities={capabilities} onChange={onChange}
+        usage={usage} refresh={refresh} />
     </div>
   );
 }

@@ -22,7 +22,7 @@ def run(local):
     scenario = Path(__file__).with_suffix(".cjs").resolve()
     with spell_service._tool, TemporaryDirectory() as folder, chdir(folder):
         assert ai_service.use_mock == (not local)
-        assert ai_service.model is None and not ai_service.allow_cloud
+        assert ai_service.provider.client is None and ai_service.restriction == "disabled"
         Path("sample.docx").write_bytes(make_docx("Український текст. Ґґ Єє Іі Її"))
         Path("second.docx").write_bytes(make_docx("Інший документ для перевірки."))
         Path("sample.pdf").write_bytes(make_pdf("Sample PDF for import."))

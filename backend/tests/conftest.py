@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -55,6 +57,24 @@ def pytest_runtest_call():
 
 
 @pytest.fixture
-def client(application):
+def cloud_config(mock_environment):
+    from app.core.config import OPERATIONS, Settings
+
+    config = Settings()
+    config.ALLOW_CLOUD_AI = True
+    config.USE_MOCK_AI = False
+    config.GEMINI_API_KEY = "synthetic"
+    config.AI_TIER = "free"
+    config.MODELS = {op: "gemini-test-" + op for op in OPERATIONS}
+    config.AI_FREE_MODELS = set(config.MODELS.values())
+    config.AI_DAILY_LIMIT = 30
+    config.AI_RATE_LIMIT = 10
+    with TemporaryDirectory() as directory:
+        config.USAGE_PATH = Path(directory) / "test.sqlite3"
+        yield config
+
+
+@pytest.fixture
+def client(application, monkeypatch):
     with TestClient(application, base_url="http://127.0.0.1/api/v1/") as api:
         yield api

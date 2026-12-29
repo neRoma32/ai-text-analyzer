@@ -13,8 +13,9 @@ def mock_mode(*, local=False):
     mode = "false" if local else "true"
     with patch.dict(os.environ, USE_MOCK_AI=mode, ALLOW_CLOUD_AI="false", PYTHON_DOTENV_DISABLED="1"):
         os.environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
-        for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"):
-            os.environ.pop(key, None)
+        for key in list(os.environ):
+            if key.startswith(("GEMINI_", "GOOGLE_", "AI_")):
+                os.environ.pop(key, None)
         with block_generation():
             yield
 
@@ -31,7 +32,7 @@ def cached_languagetool():
 
 @contextmanager
 def block_generation():
-    from google.generativeai import GenerativeModel
+    import httpx2
 
     attempts = []
 
@@ -53,10 +54,10 @@ def block_generation():
 
         return checked
 
-    # Перехоплюємо клас, бо резервна модель створюється під час запиту.
+    # Обидва транспорти SDK, включно зі списком моделей та новими клієнтами.
     with (
-        patch.object(GenerativeModel, "generate_content", deny),
-        patch.object(GenerativeModel, "generate_content_async", deny),
+        patch.object(httpx2.HTTPTransport, "handle_request", deny),
+        patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", deny),
         patch.object(socket.socket, "connect", local_only(socket.socket.connect)),
         patch.object(socket.socket, "connect_ex", local_only(socket.socket.connect_ex)),
     ):

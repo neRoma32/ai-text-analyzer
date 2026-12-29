@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from docx import Document
-from google.api_core import exceptions
+from google.genai import errors
 from pypdf import PdfReader
 
 from tests.samples import make_docx, make_pdf
@@ -24,20 +24,18 @@ MARKER = "SYNTHETIC_PRIVATE_MARKER"
 
 
 @pytest.fixture
-def configure(application, monkeypatch):
+def configure(application, monkeypatch, cloud_config):
     from app.api import routes
-    from app.services.ai_service import AIService, genai
+    from app.services.ai_service import AIService
 
     def install(*, mock=False, allow=False, key=False):
-        config = SimpleNamespace(
-            USE_MOCK_AI=mock, ALLOW_CLOUD_AI=allow, GEMINI_MODEL_NAME="models/test",
-            GEMINI_API_KEY="synthetic-test-only" if key else "",
-        )
-        monkeypatch.setattr(genai, "configure", lambda **kwargs: None)
-        service = AIService(config)
+        config = cloud_config
+        config.USE_MOCK_AI = mock
+        config.ALLOW_CLOUD_AI = allow
+        if not key:
+            config.GEMINI_API_KEY = ""
         generate = AsyncMock()
-        if service.model is not None:
-            service.model = SimpleNamespace(generate_content_async=generate)
+        service = AIService(config, provider=SimpleNamespace(generate=generate, close=AsyncMock()))
         monkeypatch.setattr(routes, "ai_service", service)
         return generate
 
@@ -130,19 +128,23 @@ def test_documents_never_generate(client, provider, monkeypatch, options):
 def test_provider_success(client, provider, action):
     translation = {"corrected": TEXT, "translated": "Translated"}
     raw = json.dumps(translation) if action == "translate" else "Результат"
-    provider.return_value = SimpleNamespace(text=raw)
+    expected = "Translated" if action == "translate" else raw
+    if action == "keywords":
+        words = ["мови", "аналіз", "текст", "слова", "правопис"]
+        raw, expected = json.dumps({"keywords": words}), ", ".join(words)
+    provider.return_value = raw
     data = post(client, action, **CLOUD).json()
     assert data["status"] == "ok" and data["components"][action]["source"] == "cloud"
-    assert data["processed_text"] == ("Translated" if action == "translate" else raw)
+    assert data["processed_text"] == expected
     provider.assert_awaited_once()
-    assert provider.call_args.kwargs["request_options"] == {"timeout": 30, "retry": None}
+    assert provider.call_args.args[0] == action
 
 
 @pytest.mark.parametrize("failure,code,status", [
     (TimeoutError, "timeout", 504),
-    (exceptions.DeadlineExceeded, "timeout", 504),
-    (exceptions.ResourceExhausted, "rate_limit", 429),
-    (exceptions.ServiceUnavailable, "unavailable", 503),
+    (errors.APIError(504, {"message": MARKER}), "timeout", 504),
+    (errors.APIError(429, {"message": MARKER}), "rate_limit", 429),
+    (errors.APIError(503, {"message": MARKER}), "unavailable", 503),
     (RuntimeError, "provider", 502),
     (" ", "invalid", 502),
     (None, "invalid", 502),
@@ -150,8 +152,10 @@ def test_provider_success(client, provider, action):
 def test_provider_failure(client, provider, caplog, failure, code, status):
     if isinstance(failure, type):
         provider.side_effect = failure(MARKER)
+    elif isinstance(failure, Exception):
+        provider.side_effect = failure
     else:
-        provider.return_value = SimpleNamespace(text=failure)
+        provider.return_value = failure
     response = post(client, "translate", **CLOUD)
     assert response.status_code == status
     assert response.json()["components"]["translate"]["code"] == code
@@ -171,10 +175,10 @@ def test_provider_failure(client, provider, caplog, failure, code, status):
                                  json.dumps({**ANALYSIS, "complexity": "B3"})])
 def test_invalid_json_does_not_replace_valid_results(client, provider, raw):
     provider.side_effect = [
-        SimpleNamespace(text=raw),
-        SimpleNamespace(text="Збережений стиль"),
-        SimpleNamespace(text=raw),
-        SimpleNamespace(text="Збережений заголовок"),
+        raw,
+        "Збережений стиль",
+        raw,
+        "Збережений заголовок",
     ]
     assert post(client, "translate", **CLOUD).json()["processed_text"] is None
     data = post(client, "check", **CLOUD).json()
@@ -192,7 +196,7 @@ def test_spelling_failure_preserves_analysis(client, provider, monkeypatch, capl
         raise RuntimeError(MARKER)
 
     monkeypatch.setattr(spell_service, "get_detailed_stats", fail)
-    provider.return_value = SimpleNamespace(text=json.dumps(ANALYSIS))
+    provider.return_value = json.dumps(ANALYSIS)
     data = post(client, "check", **CLOUD).json()
     assert data["ai_analysis"] == ANALYSIS and data["status"] == "partial"
     assert data["components"]["spellcheck"]["code"] == "spelling"
@@ -203,10 +207,10 @@ def test_spelling_failure_preserves_analysis(client, provider, monkeypatch, capl
 def test_concurrent_modes(client, provider):
     started, release = Event(), Event()
 
-    async def delayed(prompt, **kwargs):
+    async def delayed(*args):
         started.set()
         assert await asyncio.to_thread(release.wait, 5)
-        return SimpleNamespace(text="Хмарна відповідь")
+        return "Хмарна відповідь"
 
     provider.side_effect = delayed
     with ThreadPoolExecutor() as pool:
@@ -242,9 +246,9 @@ def test_document_errors_are_safe(client, monkeypatch, caplog):
 
 def test_mixed_cloud_results(client, provider):
     provider.side_effect = [
-        SimpleNamespace(text="Виправлений текст."),
-        SimpleNamespace(text=json.dumps(ANALYSIS)),
-        exceptions.ServiceUnavailable(MARKER),
+        "Виправлений текст.",
+        json.dumps(ANALYSIS),
+        errors.APIError(503, {"message": MARKER}),
     ]
     data = post(client, "check", **CLOUD).json()
     assert data["status"] == "partial"
