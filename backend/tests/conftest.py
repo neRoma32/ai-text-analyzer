@@ -10,6 +10,8 @@ from tests.guard import block_generation, mock_mode
 class FakeTool:
     """Одна детермінована помилка для перевірки серіалізації без Java."""
 
+    _session = SimpleNamespace()
+
     def check(self, text):
         word = "помилкка"
         if word not in text:

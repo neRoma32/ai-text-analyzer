@@ -8,7 +8,9 @@ import { api } from '../../services/api';
 export const EditorArea = ({ 
   text, 
   setText, 
-  stats, 
+  stats,
+  processing,
+  spelling,
   onClear, 
   isLoading, 
   onFileUploadAction, 
@@ -65,25 +67,17 @@ export const EditorArea = ({
     if (!text) return;
     setIsDownloading(type);
     try {
-      let blob;
-      let filename;
-      if (type === 'pdf') {
-        blob = await api.getReportPdf(text);
-        filename = 'AI_Report.pdf';
-      } else {
-        blob = await api.getReportWord(text);
-        filename = 'AI_Report.docx';
-      }
-      
-      const url = window.URL.createObjectURL(new Blob([blob]));
+      const blob = await api.report(type, text, processing);
+      const filename = type === 'pdf' ? 'AI_Report.pdf' : 'AI_Report.docx';
+      const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
       link.setAttribute('download', filename);
       document.body.appendChild(link);
       link.click();
       link.parentNode.removeChild(link);
-    } catch (error) {
-      console.error(`Error downloading ${type}:`, error);
+      URL.revokeObjectURL(url);
+    } catch {
       alert(`Помилка завантаження ${type} звіту`);
     } finally {
       setIsDownloading(false);
@@ -94,8 +88,8 @@ export const EditorArea = ({
     try {
       const clipboardText = await navigator.clipboard.readText();
       setText(text + clipboardText);
-    } catch (err) {
-      console.error('Failed to read clipboard contents: ', err);
+    } catch {
+      alert('Не вдалося прочитати буфер обміну.');
     }
   };
 
@@ -232,7 +226,7 @@ export const EditorArea = ({
 
   // Editor content element (used directly or as children of DocumentViewer)
   const renderEditorContent = () => (
-    <div className={`relative w-full flex-1 min-h-[350px] bg-surface rounded-xl overflow-hidden border border-border focus-within:ring-2 focus-within:ring-accent-500 focus-within:border-transparent transition-all ${isLoading ? 'opacity-60' : ''}`}>
+    <div className={`relative w-full flex-1 min-h-[245px] sm:min-h-[300px] bg-surface rounded-xl overflow-hidden border border-border focus-within:ring-2 focus-within:ring-accent-500 focus-within:border-transparent transition-all ${isLoading ? 'opacity-60' : ''}`}>
       {isLoading && (
         <div className="absolute inset-0 flex items-center justify-center z-20 bg-background/20 backdrop-blur-[1px]">
           <Loader2 className="w-8 h-8 text-accent-500 animate-spin" />
@@ -242,6 +236,7 @@ export const EditorArea = ({
       {/* Textarea */}
       <textarea
         ref={textFieldRef}
+        spellCheck={false} autoComplete="off"
         className="absolute inset-0 w-full h-full bg-transparent text-text resize-none outline-none overflow-y-auto overflow-x-hidden no-scrollbar z-0 editor-sync-text"
         placeholder="Введіть текст..."
         value={text}
@@ -286,7 +281,7 @@ export const EditorArea = ({
       )}
 
       {/* Main Viewport */}
-      <div className="flex-grow flex flex-col min-h-0">
+      <div className="flex-grow flex flex-col min-h-[300px]">
         {uploadedFile ? (
           <DocumentViewer
             key={uploadedFile.id}
@@ -304,9 +299,11 @@ export const EditorArea = ({
             {/* Header controls (only if no file loaded, otherwise DocumentViewer shows its tab menu) */}
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-lg font-semibold text-text">Вхідний текст</h3>
-              <select disabled className="bg-surfaceHover border border-border rounded-lg px-3 py-1 text-sm text-textMuted outline-none appearance-none">
-                <option>Автовизначення</option>
-              </select>
+              {selectedMode === 'analyze' && <span className="text-xs text-right">
+                LanguageTool · локально<br />
+                {spelling?.source === 'local' ? `Помилок: ${mistakes.length}` :
+                  spelling?.source === 'error' ? 'Недоступно' : 'Ще не перевірено'}
+              </span>}
             </div>
             {renderEditorContent()}
           </>
@@ -371,13 +368,13 @@ export const EditorArea = ({
       {selectedMode === 'analyze' && (
         <ResultActionsPanel 
           isLoading={isLoading}
-          disabled={!text || (uploadedFile && viewMode === 'document')}
+          disabled={processing.mode === 'local' || !text || text.length > 5000 || (uploadedFile && viewMode === 'document')}
           onAction={onAction}
         />
       )}
 
       {/* Footer controls */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mt-4">
+      <div className="flex flex-col xl:flex-row xl:flex-wrap justify-between items-start sm:items-center gap-3 mt-4">
         <div className="flex items-center gap-2">
           <span className={`text-xs font-medium ${text.length > 5000 ? 'text-red-500 font-bold animate-pulse' : 'text-textMuted'}`}>
             {stats} / 5000

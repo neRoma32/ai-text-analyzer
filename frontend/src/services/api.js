@@ -1,54 +1,31 @@
 import axios from 'axios';
 
-const API_URL = 'http://127.0.0.1:8000/api/v1';
+const client = axios.create({ baseURL: 'http://127.0.0.1:8000/api/v1' });
+
+async function post(path, text, options) {
+  const { data } = await client.post(path, { text, ...options });
+  return data;
+}
 
 export const api = {
-    checkGrammar: async (text) => {
-        const response = await axios.post(`${API_URL}/check`, { text });
-        return response.data;
-    },
-    fastCheck: async (text) => {
-        const response = await axios.post(`${API_URL}/check/fast`, { text });
-        return response.data;
-    },
-    translate: async (text, targetLanguage = 'en') => {
-        const response = await axios.post(`${API_URL}/translate`, { text, target_language: targetLanguage });
-        return response.data;
-    },
-    summarize: async (text) => {
-        const response = await axios.post(`${API_URL}/summarize`, { text });
-        return response.data;
-    },
-    expand: async (text) => {
-        const response = await axios.post(`${API_URL}/expand`, { text });
-        return response.data;
-    },
-    rewrite: async (text) => {
-        const response = await axios.post(`${API_URL}/rewrite`, { text });
-        return response.data;
-    },
-    getReportPdf: async (text) => {
-        const response = await axios.post(`${API_URL}/report/pdf`, { text }, { responseType: 'blob' });
-        return response.data;
-    },
-    getReportWord: async (text) => {
-        const response = await axios.post(`${API_URL}/report/word`, { text }, { responseType: 'blob' });
-        return response.data;
-    },
-    describeText: async (text) => {
-        const response = await axios.post(`${API_URL}/describe`, { text });
-        return response.data;
-    },
-    getKeywords: async (text) => {
-        const response = await axios.post(`${API_URL}/keywords`, { text });
-        return response.data;
-    },
-    analyzeFile: async (file) => {
-        const formData = new FormData();
-        formData.append('file', file);
-        const response = await axios.post(`${API_URL}/analyze/file`, formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        return response.data;
-    }
+  modes: async () => (await client.get('modes', { timeout: 4000 })).data,
+  checkGrammar: (text, options) => post('check', text, options),
+  fastCheck: text => post('check/fast', text, { mode: 'local' }),
+  translate: (text, target, options) => post('translate', text, { ...options, target_language: target }),
+  summarize: (text, options) => post('summarize', text, options),
+  expand: (text, options) => post('expand', text, options),
+  rewrite: (text, options) => post('rewrite', text, options),
+  describeText: (text, options) => post('describe', text, options),
+  getKeywords: (text, options) => post('keywords', text, options),
+  report: async (type, text, options) => {
+    const { data } = await client.post('report/' + type, { text, ...options }, { responseType: 'blob' });
+    return data;
+  },
+  analyzeFile: async (file, options) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('mode', options.mode);
+    form.append('private', String(options.private));
+    return (await client.post('analyze/file', form)).data;
+  },
 };

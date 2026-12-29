@@ -12,6 +12,7 @@ dist/
 
 # Temporary documents
 /.local-artifacts/p06/
+/.local-artifacts/p07/
 /.local-backups/
 /backend/temp_reports/
 /backend/temp_uploads/

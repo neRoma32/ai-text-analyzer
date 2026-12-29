@@ -3,6 +3,7 @@ import {
   X, TrendingUp, ChevronDown, ChevronRight, FileText, 
   Key, Sparkles, SpellCheck, BrainCircuit, BarChart3, Loader2, Copy, Check 
 } from 'lucide-react';
+import { sourceName } from '../../services/processing';
 import { Button } from '../ui/Button';
 
 // Конфігурація категорій помилок
@@ -70,6 +71,7 @@ const Accordion = ({ title, icon, defaultExpanded = true, children, badge }) => 
 };
 
 export const MistakesPanel = ({
+  components, result, spelling, localOnly,
   mistakes = [],
   inputText = '',
   aiAnalysis = null,
@@ -103,7 +105,7 @@ export const MistakesPanel = ({
 
   const styleConfig = { 'Офіційний': {c: 'text-blue-700', b: 'bg-blue-100'}, 'Нейтральний': {c: 'text-slate-700', b: 'bg-slate-100'}, 'Розмовний': {c: 'text-orange-700', b: 'bg-orange-100'} };
   const toneConfig  = { 'Позитивний': {c: 'text-green-700', b: 'bg-green-100'}, 'Нейтральний': {c: 'text-slate-700', b: 'bg-slate-100'}, 'Негативний': {c: 'text-red-700', b: 'bg-red-100'} };
-  const levelConfig = { A1: {c: 'text-green-600', b: 'bg-green-100'}, A2: {c: 'text-lime-600', b: 'bg-lime-100'}, B1: {c: 'text-amber-500', b: 'bg-amber-100'}, B2: {c: 'text-orange-500', b: 'bg-orange-100'}, C1: {c: 'text-red-500', b: 'bg-red-100'}, C2: {c: 'text-purple-600', b: 'bg-purple-100'} };
+  const levelConfig = { A1: {c: 'text-green-800', b: 'bg-green-100'}, A2: {c: 'text-lime-800', b: 'bg-lime-100'}, B1: {c: 'text-amber-800', b: 'bg-amber-100'}, B2: {c: 'text-orange-800', b: 'bg-orange-100'}, C1: {c: 'text-red-800', b: 'bg-red-100'}, C2: {c: 'text-purple-800', b: 'bg-purple-100'} };
 
   return (
     <div className="flex flex-col h-full bg-surface rounded-2xl shadow-soft border border-border overflow-hidden transition-colors duration-300">
@@ -113,7 +115,7 @@ export const MistakesPanel = ({
           <TrendingUp className="w-5 h-5" />
           Асистент
         </div>
-        <button onClick={onClose} className="p-1 hover:bg-white/20 rounded-lg transition-colors">
+        <button aria-label="Закрити асистента" onClick={onClose} className="p-1 hover:bg-white/20 rounded-lg transition-colors">
           <X className="w-5 h-5" />
         </button>
       </div>
@@ -121,13 +123,14 @@ export const MistakesPanel = ({
       <div className="flex-grow overflow-y-auto no-scrollbar flex flex-col">
         {/* Action Buttons */}
         <div className="p-3 flex flex-col gap-2">
+          {localOnly && <p className="text-sm">Для цих дій потрібен демонстраційний або хмарний режим.</p>}
           <Button
             variant="outline"
             size="sm"
             className="w-full justify-start"
             startIcon={isAssistantLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
             onClick={onDescribe}
-            disabled={!hasText || isAssistantLoading}
+            disabled={localOnly || !hasText || inputText.length > 5000 || isAssistantLoading}
           >
             Короткий опис
           </Button>
@@ -137,17 +140,17 @@ export const MistakesPanel = ({
             className="w-full justify-start"
             startIcon={isAssistantLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Key className="w-4 h-4" />}
             onClick={onKeywords}
-            disabled={!hasText || isAssistantLoading}
+            disabled={localOnly || !hasText || inputText.length > 5000 || isAssistantLoading}
           >
             Ключові слова
           </Button>
           <Button
             variant="primary"
             size="sm"
-            className="w-full bg-green-500 hover:bg-green-600 justify-start border-none"
+            className="w-full bg-green-700 hover:bg-green-800 justify-start border-none"
             startIcon={<Sparkles className="w-4 h-4" />}
             onClick={onImprove}
-            disabled={!hasText || isAssistantLoading}
+            disabled={localOnly || !hasText || inputText.length > 5000 || isAssistantLoading}
           >
             Покращити текст
           </Button>
@@ -163,7 +166,7 @@ export const MistakesPanel = ({
               {assistantResult.type !== 'error' && (
                 <button
                   onClick={handleCopyAssistantResult}
-                  className="p-1 rounded-lg text-textMuted hover:text-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors absolute right-2 top-2"
+                  className="p-1 rounded-lg text-slate-700 hover:text-slate-900 hover:bg-black/5 dark:hover:bg-white/5 transition-colors absolute right-2 top-2"
                   title="Копіювати результат"
                 >
                   {copied ? (
@@ -174,6 +177,7 @@ export const MistakesPanel = ({
                 </button>
               )}
             </div>
+            <p className="text-xs text-slate-800 font-semibold">{sourceName(components[assistantResult.type])}</p>
             <p className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed pr-6 mt-1 font-medium">
               {assistantResult.text}
             </p>
@@ -184,12 +188,14 @@ export const MistakesPanel = ({
 
         {/* Mistakes Section */}
         <Accordion 
-          title="Помилки" 
+          title="Правопис · LanguageTool локально"
           icon={<SpellCheck className="w-4 h-4 text-red-500" />} 
-          badge={mistakes.length}
+          badge={spelling?.source === 'local' ? mistakes.length : undefined}
         >
-          {mistakes.length === 0 ? (
-            <p className="text-sm text-green-600 text-center py-2">✅ Помилок не знайдено!</p>
+          {spelling?.source !== 'local' ? (
+            <p className="text-sm">{spelling?.message || 'Ще не перевірено'}</p>
+          ) : mistakes.length === 0 ? (
+            <p className="text-sm text-green-800 dark:text-green-300 text-center py-2">✅ Помилок не знайдено!</p>
           ) : (
             <div className="flex flex-col gap-3">
               {Object.entries(mistakesByCategory)
@@ -215,7 +221,7 @@ export const MistakesPanel = ({
 
         {/* Stats Section */}
         <Accordion 
-          title="Статистика тексту" 
+          title="Статистика тексту · локально"
           icon={<BarChart3 className="w-4 h-4 text-accent-500" />}
         >
           {!textStats ? (
@@ -230,7 +236,7 @@ export const MistakesPanel = ({
                 { label: 'Унік. слів', value: textStats.uniqueWords },
               ].map(({ label, value }) => (
                 <div key={label} className="bg-surfaceHover p-2 rounded-xl text-center border border-border">
-                  <div className="text-lg font-bold text-accent-600 leading-tight">{value}</div>
+                  <div className="text-lg font-bold text-text leading-tight">{value}</div>
                   <div className="text-[10px] text-textMuted uppercase tracking-wider mt-0.5">{label}</div>
                 </div>
               ))}
@@ -240,11 +246,11 @@ export const MistakesPanel = ({
 
         {/* AI Analysis Section */}
         <Accordion 
-          title="AI Аналіз" 
+          title={aiAnalysis ? 'Аналіз · ' + sourceName(components.analysis) : 'Аналіз'}
           icon={<BrainCircuit className="w-4 h-4 text-purple-500" />}
         >
           {!aiAnalysis ? (
-            <p className="text-sm text-textMuted text-center py-2">Натисніть «Перевірити» щоб отримати AI аналіз</p>
+            <p className="text-sm text-textMuted text-center py-2">{components.analysis?.message || (localOnly ? 'Генерація вимкнена.' : 'Натисніть «Перевірити текст».')}</p>
           ) : (
             <div className="bg-surfaceHover p-3 rounded-xl flex flex-col gap-1 border border-border">
               <AIChip 
@@ -262,13 +268,22 @@ export const MistakesPanel = ({
               />
               <div className="h-px bg-border my-1" />
               <AIChip 
-                label="Складність" 
+                label={{ cloud: 'Оцінка CEFR', mock: 'CEFR · умовний приклад' }[components.analysis?.source] || 'CEFR · джерело невідоме'}
                 value={aiAnalysis.complexity} 
                 colorClass={(levelConfig[aiAnalysis.complexity] || levelConfig.B1).c} 
                 bgClass={(levelConfig[aiAnalysis.complexity] || levelConfig.B1).b} 
               />
             </div>
           )}
+          {result.title && <p className="mt-2 text-sm break-words">Заголовок · {sourceName(components.title)}<br />{result.title}</p>}
+          {result.outputText && <details className="mt-2 text-sm">
+            <summary className="cursor-pointer">Стиль · {sourceName(components.style)}</summary>
+            <p className="whitespace-pre-wrap break-words">{result.outputText}</p>
+          </details>}
+          {result.summary && <details className="mt-2 text-sm">
+            <summary className="cursor-pointer">Опис документа · {sourceName(components.summary)}</summary>
+            <p className="break-words">{sourceName(components.summary)} · {result.summary}</p>
+          </details>}
         </Accordion>
       </div>
     </div>

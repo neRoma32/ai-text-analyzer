@@ -7,6 +7,9 @@ from app.schemas.text import Mistake
 class SpellCheckService:
     def __init__(self):
         self._tool = language_tool_python.LanguageTool('uk-UA')
+        # У language-tool-python 4.0.0 локальний Java-сервер використовує requests.
+        # Не передаємо текст через проксі зі змінних середовища.
+        self._tool._session.trust_env = False
 
     def get_detailed_stats(self, text: str) -> Tuple[str, List[Mistake]]:
         matches = self._tool.check(text)

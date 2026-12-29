@@ -98,11 +98,15 @@ async function analyze(page, stable) {
   await page.locator('mark').filter({ hasText: 'помилкка' }).waitFor()
   await stable('history', 'check/fast')
   const result = await post(page, 'describe', () =>
-    page.getByRole('button', { name: 'Короткий опис' }).click())
+    page.getByRole('button', { name: 'Короткий опис', exact: true }).click())
   assert.match(result.processed_text, /^Цей текст присвячений/)
   await page.getByText(result.processed_text, { exact: true }).waitFor()
   await stable('description', 'describe')
   await capture(page, 'editor')
+  const stats = page.getByRole('button', { name: /Статистика тексту/ })
+  await stats.click()
+  await snapshot(page, '01-demo')
+  await stats.click()
   console.log('Analysis, history and mock description OK')
 
   for (const [name, ext] of [['Word', 'docx'], ['PDF', 'pdf']]) {
@@ -285,7 +289,7 @@ async function lateResponses(page, stable) {
 async function transformedHistory(page, stable) {
   const editor = page.getByPlaceholder('Введіть текст...')
   const description = await post(page, 'describe', () =>
-    page.getByRole('button', { name: 'Короткий опис' }).click())
+    page.getByRole('button', { name: 'Короткий опис', exact: true }).click())
   const oldResult = page.getByText(description.processed_text, { exact: true })
   await oldResult.waitFor()
   await post(page, 'check/fast', () =>
@@ -300,27 +304,264 @@ async function transformedHistory(page, stable) {
   assert.equal(await oldResult.count(), 0)
 }
 
+const modeButton = page => page.locator('main button[aria-haspopup="dialog"]')
+const checkButton = page => page.getByRole('button', { name: 'Перевірити текст' })
+const translator = page => page.getByRole('button', { name: 'Переклад', exact: true })
+const analyzeMode = page => page.getByRole('button', { name: 'Перевірка / Аналіз' })
+const editorField = page => page.getByPlaceholder('Введіть текст...')
+const storage = page => page.evaluate(() => Object.entries(localStorage)
+  .filter(([key]) => key.startsWith('textAnalyzerHistory_')).sort())
+
+async function snapshot(page, name) {
+  if (process.env.P07_SCREENSHOT_DIR) {
+    await page.mouse.move(0, 0)
+    await wait(350)
+    await page.screenshot({ path: path.join(process.env.P07_SCREENSHOT_DIR, name + '.png'),
+      animations: 'disabled', caret: 'hide' })
+  }
+}
+
+async function chooseMode(page, name, privacy = false) {
+  await modeButton(page).click()
+  const dialog = page.getByRole('dialog')
+  const checkbox = dialog.getByRole('checkbox')
+  await checkbox.setChecked(privacy)
+  await dialog.getByRole('radio', { name: new RegExp('^' + name) }).check()
+  await dialog.getByRole('button', { name: 'Застосувати' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await modeButton(page).innerText(), name)
+}
+
+async function privateAndHistory(page, stable) {
+  const editor = editorField(page)
+  const output = page.getByPlaceholder("Тут з'явиться результат...")
+  const old = 'Запис із попередньої версії.'
+  const secret = 'Синтетичний приватний текст. Це помилкка.'
+  await page.evaluate(text => {
+    const key = Object.keys(localStorage).find(k => k.startsWith('textAnalyzerHistory_analyze_'))
+    const entries = JSON.parse(localStorage.getItem(key))
+    entries.unshift({ id: 'legacy', inputText: text, mode: 'analyze',
+      timestamp: new Date().toISOString(), aiAnalysis: { complexity: 'A2', style: 'Розмовний', tonality: 'Нейтральний' } })
+    localStorage.setItem(key, JSON.stringify(entries))
+  }, old)
+  await page.reload()
+  await page.getByTitle(old).waitFor()
+  await page.getByTitle(old).getByText('Походження невідоме').waitFor()
+  await post(page, 'check/fast', () => page.getByTitle(old).click())
+  await page.getByText('Аналіз · Походження невідоме').waitFor()
+  await page.getByText('З історії · Походження невідоме').waitFor()
+  await stable('legacy history', 'check/fast')
+  await snapshot(page, '04-history')
+  const before = await storage(page)
+  await chooseMode(page, 'Демонстраційний режим', true)
+  await post(page, 'check/fast', () => editor.fill(secret))
+  await post(page, 'check', () => checkButton(page).click())
+  await post(page, 'describe', () => page.getByRole('button', { name: 'Короткий опис', exact: true }).click())
+  await post(page, 'translate', () => translator(page).click())
+  await stable('private analysis and translation', 'check/fast', 'check', 'describe', 'translate')
+  assert.deepEqual(await storage(page), before)
+  assert.equal(await page.evaluate(text => [localStorage, sessionStorage]
+    .some(store => JSON.stringify(store).includes(text)), secret), false)
+  const item = page.getByTitle(sample, { exact: true }).first()
+  await item.click()
+  await stable('restore translation without resubmission')
+  assert.match(await output.inputValue(), /mock translation/)
+  await editor.fill(secret)
+  await chooseMode(page, 'Локальний режим', true)
+  await stable('cancel automatic translation')
+  assert.equal(await output.inputValue(), '')
+  await page.getByText('Переклад недоступний локально').waitFor()
+  await chooseMode(page, 'Демонстраційний режим', true)
+  await delayedResponse(page, 'translate', () => editor.fill(secret + ' Тест.'),
+    () => chooseMode(page, 'Локальний режим', true))
+  await stable('processing switch during translation', 'translate')
+  assert.equal(await output.inputValue(), '')
+  assert.deepEqual(await storage(page), before)
+  await post(page, 'check/fast', () => analyzeMode(page).click())
+  await delayedResponse(page, 'check', () => checkButton(page).click(),
+    () => chooseMode(page, 'Демонстраційний режим', true), { overrides: {
+      ai_analysis: { style: 'Застарілий результат', complexity: 'C2', tonality: 'Позитивний' },
+    } })
+  await page.locator('mark').first().waitFor()
+  await stable('processing switch during check', 'check/fast', 'check', 'check/fast')
+  assert.equal(await page.getByText('Застарілий результат').count(), 0)
+  assert.deepEqual(await storage(page), before)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await wait(400)
+  await modeButton(page).focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await dialog.waitFor()
+  assert.ok(await dialog.getByRole('checkbox').isChecked())
+  assert.ok(await dialog.getByRole('radio', { name: /^Хмарний/ }).isDisabled())
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))
+  await snapshot(page, '03-privacy-narrow')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await snapshot(page, '05-editor-narrow')
+  await page.setViewportSize({ width: 1600, height: 1000 })
+}
+
+async function localWithoutKeys(page, stable) {
+  const editor = editorField(page)
+  assert.equal(await modeButton(page).innerText(), 'Локальний режим')
+  await modeButton(page).click()
+  assert.ok(await page.getByRole('radio', { name: /^Хмарний/ }).isDisabled())
+  assert.ok(await page.getByRole('radio', { name: /^Демонстраційний/ }).isDisabled())
+  await page.keyboard.press('Escape')
+  const input = page.locator('#hidden-file-input')
+  const fast = await post(page, 'check/fast', () => input.setInputFiles({
+    name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from(sample),
+  }))
+  assert.equal(fast.components.spellcheck.source, 'local')
+  assert.ok(fast.mistakes.length >= 3)
+  const data = await post(page, 'check', () => checkButton(page).click())
+  assert.equal(data.ai_analysis, null)
+  assert.equal(data.components.analysis.source, 'unavailable')
+  assert.ok(await page.getByRole('button', { name: 'Короткий опис', exact: true }).isDisabled())
+  assert.ok(await page.getByRole('button', { name: 'Скоротити' }).isDisabled())
+  await post(page, 'check', () => checkButton(page).click())
+  await stable('local TXT and repeated manual check', 'check/fast', 'check', 'check')
+  assert.equal(await page.getByTitle(sample, { exact: true }).count(), 1)
+  assert.equal(await editor.inputValue(), sample)
+  await page.getByTitle(sample, { exact: true }).getByText('LanguageTool · ШІ вимкнено').waitFor()
+  await page.getByTitle('Змінити тему').click()
+  await page.locator('html.dark').waitFor()
+  await snapshot(page, '02-local-dark')
+  for (const [name, ext] of [['Word', 'docx'], ['PDF', 'pdf']]) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name, exact: true }).click(),
+    ])
+    await download.saveAs('local.' + ext)
+    assert.equal(await download.failure(), null)
+  }
+  await stable('local downloads', 'report/word', 'report/pdf')
+  const report = ['Звіт про перевірку тексту', 'Characters: ' + sample.length,
+    'Words: ' + sample.split(' ').length, sample].join('\n')
+  await openFile(page, stable, 'local.pdf', report)
+  await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
+  await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
+  await page.getByRole('button', { name: 'Очистити', exact: true }).click()
+  await translator(page).click()
+  await editor.fill(sample)
+  await page.getByText('Переклад недоступний локально').waitFor()
+  await stable('local translation disabled')
+}
+
+// Сервер має нуль ключів і відхилить будь-який реальний хмарний запит.
+// Для інтерфейсу замінюємо тільки відповіді локального HTTP API.
+async function cloudInterface(page, stable) {
+  const base = api + '/api/v1/'
+  const editor = editorField(page)
+  await page.route(base + 'modes', route => route.fulfill({
+    json: { default: 'local', mock: false, cloud: true },
+    headers: { 'Access-Control-Allow-Origin': ui },
+  }))
+  await page.reload()
+  await modeButton(page).waitFor()
+  await chooseMode(page, 'Хмарний ШІ')
+  await post(page, 'check/fast', () => editor.fill(sample))
+  await translator(page).click()
+  await page.getByLabel('Мова перекладу').selectOption('de')
+  await stable('cloud typing and language change', 'check/fast')
+  const send = page.getByRole('button', { name: 'Перекласти через Gemini' })
+  const confirm = accept => page.once('dialog', async dialog => {
+    assert.equal(dialog.type(), 'confirm')
+    assert.match(dialog.message(), /Google Gemini/)
+    if (accept) await dialog.accept()
+    else await dialog.dismiss()
+  })
+  confirm(false)
+  await send.click()
+  await stable('declined consent')
+  const translated = 'Kontrollierte Testantwort.'
+  await page.route(base + 'translate', route => {
+    const body = route.request().postDataJSON()
+    assert.equal(body.cloud_consent, true)
+    assert.equal(body.private, false)
+    assert.equal(body.mode, 'cloud')
+    return route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': ui },
+      json: { mode: 'cloud', action: 'translate', processed_text: translated,
+        status: 'ok', components: { translate: { source: 'cloud' } } },
+    })
+  })
+  confirm(true)
+  await post(page, 'translate', () => send.click())
+  const output = page.getByPlaceholder("Тут з'явиться результат...")
+  await stable('consented translation', 'translate')
+  assert.equal(await output.inputValue(), translated)
+  await page.getByTitle(sample, { exact: true }).click()
+  await stable('cloud history without resubmission')
+  assert.equal(await output.inputValue(), translated)
+  await post(page, 'check/fast', () => analyzeMode(page).click())
+  await page.route(base + 'check', async route => {
+    const body = route.request().postDataJSON()
+    assert.equal(body.cloud_consent, true)
+    const response = await route.fetch()
+    const data = await response.json()
+    assert.equal(data.components.analysis.source, 'unavailable')
+    for (const key of ['analysis', 'style', 'title']) {
+      data.components[key] = { source: 'error', code: 'unavailable',
+        message: 'Сервіс ШІ тимчасово недоступний (503). Спробуйте пізніше.' }
+    }
+    await route.fulfill({ response, json: data })
+  })
+  confirm(true)
+  await post(page, 'check', () => checkButton(page).click())
+  await page.getByText(/Частковий результат.*503/).waitFor()
+  await page.locator('mark').first().waitFor()
+  assert.equal(await page.getByText('B1', { exact: true }).count(), 0)
+  await stable('cloud failure and real spelling', 'check/fast', 'check')
+  await page.getByTitle(sample, { exact: true }).filter({ hasText: 'LanguageTool · Збій ШІ' }).waitFor()
+  await snapshot(page, '06-provider-error')
+  await chooseMode(page, 'Локальний режим', true)
+  await page.getByText(/Частковий результат.*503/).waitFor({ state: 'hidden' })
+  await page.locator('mark').first().waitFor()
+  await stable('privacy after cloud error', 'check/fast')
+}
+
 async function main() {
-  assert.equal(process.env.USE_MOCK_AI, 'true', 'Run python -m tests.browser')
+  assert.equal(process.env.ALLOW_CLOUD_AI, 'false', 'Run python -m tests.browser')
+  assert.ok(!process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY)
+  const local = process.env.USE_MOCK_AI === 'false'
+  if (!local) assert.equal(process.env.USE_MOCK_AI, 'true')
   const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true })
   try {
     console.log('Chrome', browser.version())
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
     const errors = []
     const stable = observeRequests(page)
+    let modesRequests = 0
+    page.on('request', request => {
+      if (request.url() === api + '/api/v1/modes' && request.method() === 'GET') modesRequests++
+    })
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => {
       if (message.type() !== 'error') return
-      const source = message.location().url
-      // Зовнішній CSS Google Fonts навмисно блокується через page.route.
-      if (source.startsWith('https://fonts.googleapis.com/') && message.text().includes('net::ERR_FAILED')) return
       errors.push(message.text())
     })
     page.setDefaultTimeout(15000)
-    await page.route('**/*', route =>
-      [ui, api].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort())
+    await page.route('**/*', route => {
+      if ([ui, api].includes(new URL(route.request().url()).origin)) return route.continue()
+      errors.push('Unexpected external request')
+      return route.abort()
+    })
     await signIn(page)
+    await modeButton(page).waitFor()
+    assert.equal(modesRequests, 1)
+    if (local) {
+      await localWithoutKeys(page, stable)
+      await cloudInterface(page, stable)
+      assert.equal(modesRequests, 2)
+      assert.deepEqual(errors, [], 'Browser errors: ' + errors.join(' | '))
+      return
+    }
+    assert.equal(await modeButton(page).innerText(), 'Демонстраційний режим')
     await analyze(page, stable)
+    assert.equal(await page.getByText('Аналіз · Демошаблон').count(), 1)
     await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
     await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
     await openFile(page, stable, 'second.docx', 'Інший документ для перевірки.')
@@ -335,6 +576,8 @@ async function main() {
       sample,
     ].join('\n')
     await openFile(page, stable, 'export.pdf', report)
+    await privateAndHistory(page, stable)
+    assert.equal(modesRequests, 2)
     assert.deepEqual(errors, [], 'Browser errors: ' + errors.join(' | '))
   } finally {
     await browser.close()
@@ -342,6 +585,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error.message)
+  console.error(error.stack)
   process.exitCode = 1
 })

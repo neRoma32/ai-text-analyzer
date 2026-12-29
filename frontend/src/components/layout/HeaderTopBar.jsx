@@ -43,7 +43,7 @@ export const HeaderTopBar = ({ onToggleSidebar }) => {
   return (
     <header className="h-16 flex items-center justify-between px-4 bg-surface border-b border-border transition-colors duration-300 relative z-50">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={onToggleSidebar}>
+        <Button variant="ghost" size="icon" aria-label="Панель інструментів та історія" onClick={onToggleSidebar}>
           <Menu className="w-5 h-5" />
         </Button>
         <div className="flex items-center gap-2 text-accent-600">

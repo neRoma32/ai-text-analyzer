@@ -59,8 +59,8 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
         const viewport = page.getViewport({ scale: 1.0 });
         setPageSize({ width: viewport.width, height: viewport.height });
       }
-    }).catch(err => {
-      if (isCurrent) console.error("Error reading page specifications:", err);
+    }).catch(() => {
+      if (isCurrent) console.error("Не вдалося прочитати розмір сторінки PDF.");
     });
 
     return () => { isCurrent = false; };
@@ -108,7 +108,7 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
         }
       } catch (err) {
         if (isCurrent && err.name !== 'RenderingCancelledException') {
-          console.error("Error during PDF rendering:", err);
+          console.error("Не вдалося показати сторінку PDF.");
         }
       }
     };
@@ -190,6 +190,7 @@ const DocxViewer = ({ file, zoom, onError }) => {
           inWrapper: false,
           ignoreWidth: true,
           ignoreHeight: true,
+          renderAltChunks: false,
           experimental: true
         });
 
@@ -198,7 +199,6 @@ const DocxViewer = ({ file, zoom, onError }) => {
         }
       } catch (err) {
         if (isCurrent) {
-          console.error("Error previewing Word document:", err);
           onError(err);
         }
       }
@@ -253,12 +253,11 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
       try {
         const data = await uploadedFile.file.arrayBuffer();
         if (!isCurrent) return;
-        loadingTask = pdfjsLib.getDocument({ data });
+        loadingTask = pdfjsLib.getDocument({ data, verbosity: 0 });
         const pdf = await loadingTask.promise;
         if (isCurrent) setPdfDoc(pdf);
       } catch (err) {
         if (isCurrent) {
-          console.error("Error reading PDF file:", err);
           setRenderError(err);
         }
       }
@@ -287,6 +286,7 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
     document.body.appendChild(link);
     link.click();
     link.parentNode.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   if (!uploadedFile) return null;

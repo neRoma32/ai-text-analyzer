@@ -1,251 +1,254 @@
-import google.generativeai as genai
-import os
-import logging
-from dotenv import load_dotenv
+import asyncio
+import json
+from dataclasses import dataclass
 
-load_dotenv()
-logger = logging.getLogger(__name__)
+import google.generativeai as genai
+from google.api_core import exceptions
+
+from app.core.config import settings
+from app.schemas.text import AIAnalysisResult, Component, Mode, ProcessingOptions
 
 
 class AIService:
-    def __init__(self):
-        genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-        #за замовчуванням gemini-3.1-flash-lite
-        self.model_name = os.getenv("GEMINI_MODEL_NAME", "models/gemini-3.1-flash-lite")
-        self.model = genai.GenerativeModel(self.model_name)
-        self.use_mock = os.getenv("USE_MOCK_AI", "false").lower() == "true"
-        
-        if self.use_mock:
-            logger.info("AIService: Ініціалізовано в режимі MOCK ШІ (USE_MOCK_AI=true)")
-        else:
-            logger.info(f"AIService: Ініціалізовано з моделлю {self.model_name}")
+    """Серверні можливості визначаються один раз під час запуску."""
 
-    async def improve_style(self, text: str) -> str:
-        if self.use_mock:
-            return self._mock_improve_style(text)
+    def __init__(self, config=settings):
+        self.use_mock = config.USE_MOCK_AI
+        self.allow_cloud = config.ALLOW_CLOUD_AI and not self.use_mock
+        self.model = None
+        if self.allow_cloud and config.GEMINI_API_KEY.strip():
+            genai.configure(api_key=config.GEMINI_API_KEY)
+            self.model = genai.GenerativeModel(config.GEMINI_MODEL_NAME)
+
+    @property
+    def default_mode(self):
+        return "mock" if self.use_mock else "local"
+
+    def for_request(self, options: ProcessingOptions, *, automatic=False):
+        mode = options.mode or self.default_mode
+        if mode == "local":
+            return AIRequest(mode, blocked="local")
+        if mode == "mock":
+            return AIRequest(mode, blocked=None if self.use_mock else "disabled")
+        if automatic or options.private:
+            return AIRequest(mode, blocked="private" if options.private else "automatic")
+        if not self.allow_cloud:
+            return AIRequest(mode, blocked="disabled")
+        if self.model is None:
+            return AIRequest(mode, blocked="no_key")
+        if not options.cloud_consent:
+            return AIRequest(mode, blocked="consent")
+        return AIRequest(mode, model=self.model)
+
+
+MESSAGES = {
+    "local": "У локальному режимі генерація та переклад недоступні.",
+    "disabled": "Сервер не дозволяє цей режим обробки.",
+    "no_key": "Хмарний ШІ недоступний. На сервері немає ключа.",
+    "consent": "Для передавання тексту в Google Gemini потрібна ваша згода.",
+    "private": "Приватність увімкнено. Надсилання тексту в хмару заборонено.",
+    "automatic": "Відкриття та експорт документів не запускають хмарний ШІ.",
+    "timeout": "Час очікування відповіді ШІ минув. Спробуйте пізніше.",
+    "rate_limit": "Вичерпано ліміт запитів ШІ (429). Спробуйте пізніше.",
+    "unavailable": "Сервіс ШІ тимчасово недоступний (503). Спробуйте пізніше.",
+    "invalid": "Сервіс ШІ повернув порожню або некоректну відповідь.",
+    "provider": "Не вдалося отримати відповідь сервісу ШІ. Спробуйте пізніше.",
+    "template": "Не вдалося сформувати демонстраційний шаблон.",
+}
+
+
+@dataclass(frozen=True)
+class AIRequest:
+    """Доступ до моделі є тільки в дозволеного запиту."""
+
+    mode: Mode
+    blocked: str | None = None
+    model: genai.GenerativeModel | None = None
+
+    async def run(self, operation, *args):
+        if self.blocked:
+            return None, Component(source="unavailable", code=self.blocked, message=MESSAGES[self.blocked])
         try:
-            prompt = (
-                "Ти професійний мовний редактор.\n"
-                "Завдання: покращ стилістику тексту, зроби його грамотним, природним і професійним.\n"
-                "Вимоги:\n"
-                "- не змінюй мову тексту\n"
-                "- не змінюй сенс\n"
-                "- не додавай нову інформацію\n"
-                "- не додавай пояснень або коментарів\n"
-                "Поверни лише відредагований текст без лапок.\n\n"
-                f"Текст:\n{text}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in improve_style, falling back to mock: {e}")
-            return self._mock_improve_style(text)
-
-    async def translate(self, text: str, target_lang: str) -> dict:
-        if self.use_mock:
-            return self._mock_translate(text, target_lang)
-        try:
-            prompt = (
-                "Ти професійний перекладач і редактор.\n"
-                "Завдання:\n"
-                "1. Виправ нескладні помилки, описки чи пропущені розділові знаки в оригінальному тексті (мова оригіналу визначається автоматично).\n"
-                f"2. Переклади цей виправлений оригінальний текст на мову: {target_lang}.\n\n"
-                "Вимоги до відповіді:\n"
-                "Поверни результат ТІЛЬКИ у форматі JSON з двома ключами:\n"
-                '- "corrected": виправлений текст оригіналу\n'
-                '- "translated": перекладений текст\n'
-                "Відповідь має бути ТІЛЬКИ валідним JSON-об'єктом без будь-яких markdown-тегів (наприклад, без ```json) чи додаткових пояснень.\n\n"
-                f"Текст:\n{text}"
-            )
-            raw = await self._generate(prompt)
-            
-            try:
-                import json
-                import re
-                match = re.search(r'\{.*?\}', raw, re.DOTALL)
-                if match:
-                    parsed = json.loads(match.group())
-                    if "corrected" in parsed and "translated" in parsed:
-                        return parsed
-            except Exception:
-                pass
-                
-            return {"corrected": text, "translated": raw}
-        except Exception as e:
-            logger.warning(f"Gemini API Error in translate, falling back to mock: {e}")
-            return self._mock_translate(text, target_lang)
-
-    async def summarize(self, text: str, percentage: int = None) -> str:
-        if self.use_mock:
-            return self._mock_summarize(text, percentage)
-        try:
-            reduction = f"приблизно на {percentage}%" if percentage else "коротко і стисло"
-
-            prompt = (
-                "Ти професійний редактор.\n"
-                f"Завдання: скороти текст {reduction}.\n"
-                "Вимоги:\n"
-                "- збережи основну думку\n"
-                "- не змінюй мову\n"
-                "- не додавай власних висновків\n"
-                "- не додавай заголовків або списків\n"
-                "Поверни лише скорочений текст.\n\n"
-                f"Текст:\n{text}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in summarize, falling back to mock: {e}")
-            return self._mock_summarize(text, percentage)
-
-    async def expand(self, text: str, percentage: int = None) -> str:
-        if self.use_mock:
-            return self._mock_expand(text, percentage)
-        try:
-            expansion = f"приблизно на {percentage}%" if percentage else "помірно"
-
-            prompt = (
-                "Ти професійний редактор.\n"
-                f"Завдання: розшир текст {expansion}, зберігши стиль і мову.\n"
-                "Вимоги:\n"
-                "- не змінюй сенс\n"
-                "- не повторюй одні й ті ж фрази\n"
-                "- не додавай вигаданих фактів\n"
-                "- не додавай пояснень\n"
-                "Поверни лише розширений текст.\n\n"
-                f"Текст:\n{text}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in expand, falling back to mock: {e}")
-            return self._mock_expand(text, percentage)
-
-    async def rewrite(self, text: str) -> str:
-        if self.use_mock:
-            return self._mock_rewrite(text)
-        try:
-            prompt = (
-                "Ти професійний редактор.\n"
-                "Завдання: перепиши текст іншими словами.\n"
-                "Вимоги:\n"
-                "- збережи мову\n"
-                "- збережи стиль (формальний / неформальний)\n"
-                "- збережи сенс повністю\n"
-                "- не скорочуй і не розширюй текст суттєво\n"
-                "- не додавай пояснень\n"
-                "Поверни лише переписаний текст.\n\n"
-                f"Текст:\n{text}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in rewrite, falling back to mock: {e}")
-            return self._mock_rewrite(text)
-
-    async def generate_title(self, text: str) -> str:
-        if self.use_mock:
-            return self._mock_generate_title(text)
-        try:
-            prompt = (
-                "Ти професійний редактор заголовків.\n"
-                "Завдання: створи короткий, влучний заголовок.\n"
-                "Вимоги:\n"
-                "- максимум 6 слів\n"
-                "- та сама мова, що й у тексті\n"
-                "- без лапок\n"
-                "- без крапки в кінці\n"
-                "- без загальних слів типу 'Текст про'\n"
-                "Поверни лише заголовок.\n\n"
-                f"Текст:\n{text[:1000]}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in generate_title, falling back to mock: {e}")
-            return self._mock_generate_title(text)
-        
-    async def analyze_text(self, text: str) -> dict:
-        if self.use_mock:
-            return self._mock_analyze_text(text)
-        """Returns dict with style, tonality, complexity as JSON"""
-        try:
-            prompt = (
-                "Ти лінгвіст-аналітик. Проаналізуй текст і поверни ТІЛЬКИ JSON без пояснень.\n"
-                "Поля:\n"
-                "- style: один з варіантів: 'Офіційний' | 'Нейтральний' | 'Розмовний'\n"
-                "- tonality: один з варіантів: 'Позитивний' | 'Нейтральний' | 'Негативний'\n"
-                "- complexity: рівень за CEFR: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'\n\n"
-                "Відповідь має бути ТІЛЬКИ у форматі: {\"style\": \"...\", \"tonality\": \"...\", \"complexity\": \"...\"}\n\n"
-                f"Текст:\n{text[:2000]}"
-            )
-            raw = await self._generate(prompt)
-            try:
-                import json
-                import re
-                match = re.search(r'\{.*?\}', raw, re.DOTALL)
-                if match:
-                    return json.loads(match.group())
-            except Exception:
-                pass
-            return {"style": "Нейтральний", "tonality": "Нейтральний", "complexity": "B1"}
-        except Exception as e:
-            logger.warning(f"Gemini API Error in analyze_text, falling back to mock: {e}")
-            return self._mock_analyze_text(text)
-
-    async def get_keywords(self, text: str) -> str:
-        if self.use_mock:
-            return self._mock_get_keywords(text)
-        """Returns comma-separated keywords"""
-        try:
-            prompt = (
-                "Ти аналітик текстів. Знайди 5-10 ключових слів або словосполучень.\n"
-                "Вимоги:\n"
-                "- лише найважливіші поняття\n"
-                "- та сама мова, що й у тексті\n"
-                "- поверни список через кому, без нумерації\n"
-                "- без пояснень\n\n"
-                f"Текст:\n{text[:2000]}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in get_keywords, falling back to mock: {e}")
-            return self._mock_get_keywords(text)
-
-    async def describe_text(self, text: str) -> str:
-        if self.use_mock:
-            return self._mock_describe_text(text)
-        try:
-            prompt = (
-                "Ти аналітик текстів.\n"
-                "Завдання: коротко опиши, про що цей текст.\n"
-                "Вимоги:\n"
-                "- 2–3 речення\n"
-                "- без деталей і прикладів\n"
-                "- та сама мова, що і в тексті\n"
-                "- без вступів типу 'Цей текст про'\n"
-                "Поверни лише опис.\n\n"
-                f"Текст:\n{text[:1500]}"
-            )
-            return await self._generate(prompt)
-        except Exception as e:
-            logger.warning(f"Gemini API Error in describe_text, falling back to mock: {e}")
-            return self._mock_describe_text(text)
+            result = await operation(*args)
+            return result, Component(source=self.mode)
+        except (TimeoutError, exceptions.DeadlineExceeded):
+            code = "timeout"
+        except exceptions.TooManyRequests:
+            code = "rate_limit"
+        except exceptions.ServiceUnavailable:
+            code = "unavailable"
+        except (ValueError, TypeError, AttributeError):
+            code = "invalid"
+        except Exception:
+            code = "template" if self.mode == "mock" else "provider"
+        # Виняток SDK може містити запит або відповідь. Не записуємо його в журнал.
+        return None, Component(source="error", code=code, message=MESSAGES[code])
 
     async def _generate(self, prompt: str) -> str:
-        try:
-            response = await self.model.generate_content_async(prompt)
-            return response.text.strip()
-        except Exception as e:
-            # Якщо основна модель gemini-3.1-flash-lite видає помилку 
-            # то на льоту пробуємо перемкнутися на gemini-2.5-flash
-            if "gemini-3.1-flash-lite" in self.model_name:
-                logger.warning(f"Gemini 3.1 Flash Lite failed ({e}). Trying fallback to gemini-2.5-flash...")
-                try:
-                    self.model_name = "models/gemini-2.5-flash"
-                    self.model = genai.GenerativeModel(self.model_name)
-                    response = await self.model.generate_content_async(prompt)
-                    return response.text.strip()
-                except Exception as fallback_err:
-                    logger.warning(f"Fallback to gemini-2.5-flash also failed ({fallback_err}).")
-            raise e
+        if self.model is None:
+            raise RuntimeError("Cloud access denied")
+        async with asyncio.timeout(30):
+            response = await self.model.generate_content_async(
+                prompt, request_options={"timeout": 30, "retry": None}
+            )
+        if not isinstance(response.text, str) or not response.text.strip():
+            raise ValueError
+        return response.text.strip()
 
-    # МOCK МЕТОДИ ДЛЯ РЕЖИМУ ФОЛБЕКУ
+    async def improve_style(self, text: str) -> str:
+        if self.mode == "mock":
+            return self._mock_improve_style(text)
+        prompt = (
+            "Ти професійний мовний редактор.\n"
+            "Завдання: покращ стилістику тексту, зроби його грамотним, природним і професійним.\n"
+            "Вимоги:\n"
+            "- не змінюй мову тексту\n"
+            "- не змінюй сенс\n"
+            "- не додавай нову інформацію\n"
+            "- не додавай пояснень або коментарів\n"
+            "Поверни лише відредагований текст без лапок.\n\n"
+            f"Текст:\n{text}"
+        )
+        return await self._generate(prompt)
+
+    async def translate(self, text: str, target_lang: str) -> dict:
+        if self.mode == "mock":
+            return self._mock_translate(text, target_lang)
+        prompt = (
+            "Ти професійний перекладач і редактор.\n"
+            "Завдання:\n"
+            "1. Виправ нескладні помилки, описки чи пропущені розділові знаки в оригінальному тексті (мова оригіналу визначається автоматично).\n"
+            f"2. Переклади цей виправлений оригінальний текст на мову: {target_lang}.\n\n"
+            "Вимоги до відповіді:\n"
+            "Поверни результат ТІЛЬКИ у форматі JSON з двома ключами:\n"
+            '- "corrected": виправлений текст оригіналу\n'
+            '- "translated": перекладений текст\n'
+            "Відповідь має бути ТІЛЬКИ валідним JSON-об'єктом без будь-яких markdown-тегів (наприклад, без ```json) чи додаткових пояснень.\n\n"
+            f"Текст:\n{text}"
+        )
+        data = json.loads(await self._generate(prompt))
+        if not isinstance(data, dict) or not all(
+            isinstance(data.get(key), str) and data[key].strip()
+            for key in ("corrected", "translated")
+        ):
+            raise ValueError
+        return data
+
+    async def summarize(self, text: str, percentage: int = None) -> str:
+        if self.mode == "mock":
+            return self._mock_summarize(text, percentage)
+        reduction = f"приблизно на {percentage}%" if percentage else "коротко і стисло"
+
+        prompt = (
+            "Ти професійний редактор.\n"
+            f"Завдання: скороти текст {reduction}.\n"
+            "Вимоги:\n"
+            "- збережи основну думку\n"
+            "- не змінюй мову\n"
+            "- не додавай власних висновків\n"
+            "- не додавай заголовків або списків\n"
+            "Поверни лише скорочений текст.\n\n"
+            f"Текст:\n{text}"
+        )
+        return await self._generate(prompt)
+
+    async def expand(self, text: str, percentage: int = None) -> str:
+        if self.mode == "mock":
+            return self._mock_expand(text, percentage)
+        expansion = f"приблизно на {percentage}%" if percentage else "помірно"
+
+        prompt = (
+            "Ти професійний редактор.\n"
+            f"Завдання: розшир текст {expansion}, зберігши стиль і мову.\n"
+            "Вимоги:\n"
+            "- не змінюй сенс\n"
+            "- не повторюй одні й ті ж фрази\n"
+            "- не додавай вигаданих фактів\n"
+            "- не додавай пояснень\n"
+            "Поверни лише розширений текст.\n\n"
+            f"Текст:\n{text}"
+        )
+        return await self._generate(prompt)
+
+    async def rewrite(self, text: str) -> str:
+        if self.mode == "mock":
+            return self._mock_rewrite(text)
+        prompt = (
+            "Ти професійний редактор.\n"
+            "Завдання: перепиши текст іншими словами.\n"
+            "Вимоги:\n"
+            "- збережи мову\n"
+            "- збережи стиль (формальний / неформальний)\n"
+            "- збережи сенс повністю\n"
+            "- не скорочуй і не розширюй текст суттєво\n"
+            "- не додавай пояснень\n"
+            "Поверни лише переписаний текст.\n\n"
+            f"Текст:\n{text}"
+        )
+        return await self._generate(prompt)
+
+    async def generate_title(self, text: str) -> str:
+        if self.mode == "mock":
+            return self._mock_generate_title(text)
+        prompt = (
+            "Ти професійний редактор заголовків.\n"
+            "Завдання: створи короткий, влучний заголовок.\n"
+            "Вимоги:\n"
+            "- максимум 6 слів\n"
+            "- та сама мова, що й у тексті\n"
+            "- без лапок\n"
+            "- без крапки в кінці\n"
+            "- без загальних слів типу 'Текст про'\n"
+            "Поверни лише заголовок.\n\n"
+            f"Текст:\n{text[:1000]}"
+        )
+        return await self._generate(prompt)
+
+    async def analyze_text(self, text: str) -> dict:
+        if self.mode == "mock":
+            return self._mock_analyze_text(text)
+        prompt = (
+            "Ти лінгвіст-аналітик. Проаналізуй текст і поверни ТІЛЬКИ JSON без пояснень.\n"
+            "Поля:\n"
+            "- style: один з варіантів: 'Офіційний' | 'Нейтральний' | 'Розмовний'\n"
+            "- tonality: один з варіантів: 'Позитивний' | 'Нейтральний' | 'Негативний'\n"
+            "- complexity: рівень за CEFR: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2'\n\n"
+            "Відповідь має бути ТІЛЬКИ у форматі: {\"style\": \"...\", \"tonality\": \"...\", \"complexity\": \"...\"}\n\n"
+            f"Текст:\n{text[:2000]}"
+        )
+        return AIAnalysisResult.model_validate_json(await self._generate(prompt)).model_dump()
+
+    async def get_keywords(self, text: str) -> str:
+        if self.mode == "mock":
+            return self._mock_get_keywords(text)
+        prompt = (
+            "Ти аналітик текстів. Знайди 5-10 ключових слів або словосполучень.\n"
+            "Вимоги:\n"
+            "- лише найважливіші поняття\n"
+            "- та сама мова, що й у тексті\n"
+            "- поверни список через кому, без нумерації\n"
+            "- без пояснень\n\n"
+            f"Текст:\n{text[:2000]}"
+        )
+        return await self._generate(prompt)
+
+    async def describe_text(self, text: str) -> str:
+        if self.mode == "mock":
+            return self._mock_describe_text(text)
+        prompt = (
+            "Ти аналітик текстів.\n"
+            "Завдання: коротко опиши, про що цей текст.\n"
+            "Вимоги:\n"
+            "- 2–3 речення\n"
+            "- без деталей і прикладів\n"
+            "- та сама мова, що і в тексті\n"
+            "- без вступів типу 'Цей текст про'\n"
+            "Поверни лише опис.\n\n"
+            f"Текст:\n{text[:1500]}"
+        )
+        return await self._generate(prompt)
+
+    # Демонстраційні шаблони доступні лише в режимі mock.
     def _mock_improve_style(self, text: str) -> str:
         import re
         improved = text

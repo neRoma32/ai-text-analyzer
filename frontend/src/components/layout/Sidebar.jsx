@@ -1,7 +1,9 @@
 import { Wand2, Languages, Sparkles, Bot, History, Trash2 } from 'lucide-react';
+import { modeNames, resultSource } from '../../services/processing';
 import { Button } from '../ui/Button';
 
 export const Sidebar = ({ 
+  processing,
   isLoading, 
   disabled, 
   selectedMode, 
@@ -15,7 +17,7 @@ export const Sidebar = ({
   onLoadHistoryItem,
   uploadedFile
 }) => {
-  const visibleHistory = history.filter(item => item.mode === selectedMode);
+  const visibleHistory = history.filter(item => !item.mode || item.mode === selectedMode);
 
   return (
     <aside className="h-full w-full md:w-64 bg-surface border-r border-border flex flex-col p-4 transition-colors duration-300">
@@ -29,7 +31,7 @@ export const Sidebar = ({
           disabled={isLoading}
           className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 text-left ${
             selectedMode === 'analyze'
-              ? 'bg-accent-50 text-accent-600 font-medium'
+              ? 'bg-accent-50 text-accent-600 dark:text-text font-medium'
               : 'text-text hover:bg-surfaceHover'
           }`}
         >
@@ -43,7 +45,7 @@ export const Sidebar = ({
           title={uploadedFile ? "Переклад недоступний при роботі з файлами" : ""}
           className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 text-left ${
             selectedMode === 'translate'
-              ? 'bg-accent-50 text-accent-600 font-medium'
+              ? 'bg-accent-50 text-accent-600 dark:text-text font-medium'
               : 'text-text hover:bg-surfaceHover'
           } ${uploadedFile ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
@@ -69,6 +71,7 @@ export const Sidebar = ({
       </div>
 
       <div className="flex-grow overflow-y-auto no-scrollbar flex flex-col gap-1 mb-4">
+        {processing.private && <p className="text-xs px-2 pb-2">Нові записи не зберігаються</p>}
         {visibleHistory.length === 0 ? (
           <p className="text-xs text-textMuted px-2 italic">Історія порожня</p>
         ) : (
@@ -76,25 +79,28 @@ export const Sidebar = ({
             <div 
               key={item.id}
               className="group flex items-center justify-between p-2 rounded-lg hover:bg-surfaceHover transition-colors cursor-pointer"
-              onClick={() => onLoadHistoryItem(item)}
-              title={item.inputText}
             >
-              <div className="flex flex-col overflow-hidden pr-2">
-                <span className="text-xs font-semibold text-text truncate">
+              <button className="flex flex-1 min-w-0 flex-col text-left pr-1" title={item.inputText}
+                onClick={() => onLoadHistoryItem(item)}>
+                <span className="text-xs font-semibold text-text max-w-full truncate">
                   {item.title || item.actionLabel || (item.mode === 'analyze' ? 'Аналіз' : 'Переклад')}
                 </span>
-                <span className="text-[10px] text-textMuted truncate">
+                <span className="text-[11px] text-textMuted max-w-full truncate">
                   {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   {item.title ? ` • ${item.actionLabel || (item.mode === 'analyze' ? 'Аналіз' : 'Переклад')}` : ''}
                   {` • ${item.inputText}`}
                 </span>
-              </div>
-              <button 
+                <span className="mt-1 text-xs text-text leading-snug">
+                  {modeNames[item.processingMode] || 'Режим невідомий'}
+                  <span className="block text-xs">{resultSource(item)}</span>
+                </span>
+              </button>
+              <button aria-label="Видалити запис"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeleteHistoryItem(item.id);
                 }}
-                className="opacity-0 group-hover:opacity-100 p-1 text-textMuted hover:text-red-500 hover:bg-red-50 rounded transition-all"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 text-textMuted hover:text-red-500 hover:bg-red-50 rounded transition-all"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -121,7 +127,7 @@ export const Sidebar = ({
               variant={isAssistantOpen ? "secondary" : "outline"}
               onClick={() => setIsAssistantOpen(!isAssistantOpen)}
               startIcon={<Bot className="w-5 h-5" />}
-              className="w-full"
+              className="w-full dark:text-text"
             >
               {isAssistantOpen ? "Асистент: УВІМК" : "Асистент: ВИМК"}
             </Button>

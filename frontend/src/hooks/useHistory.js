@@ -5,8 +5,8 @@ function loadHistory(key) {
   try {
     const items = JSON.parse(localStorage.getItem(key) || '[]');
     return { key, items: Array.isArray(items) ? items : [] };
-  } catch (error) {
-    console.error('Failed to load history from localStorage', error);
+  } catch {
+    console.error('Failed to load history from localStorage');
     return { key, items: [] };
   }
 }
@@ -25,22 +25,25 @@ export const useHistory = (mode = 'analyze') => {
     if (!history.changed) return;
     try {
       localStorage.setItem(history.key, JSON.stringify(history.items));
-    } catch (error) {
-      console.error('Failed to save history to localStorage', error);
+    } catch {
+      console.error('Failed to save history to localStorage');
     }
   }, [history]);
 
   // Стабільна залежність автоперекладу. Дублі перевіряємо за актуальним списком.
-  const addHistoryItem = useCallback((item, skipDuplicate = false) => {
+  const addHistoryItem = useCallback((item) => {
     const newItem = {
-      // Оригінал і покращення можуть зберегтися в одну мілісекунду.
       id: crypto.randomUUID?.() ?? Date.now().toString(),
       timestamp: new Date().toISOString(),
       ...item
     };
     setHistory(prev => {
       if (prev.key !== historyKey) return prev;
-      if (skipDuplicate && prev.items[0]?.inputText === item.inputText) return prev;
+      const fields = ['inputText', 'outputText', 'actionLabel', 'processingMode', 'outputLang',
+        'assistantResult', 'aiAnalysis', 'components', 'title', 'originalText', 'mistakes'];
+      if (prev.items.some(entry => fields.every(
+        key => JSON.stringify(entry[key]) === JSON.stringify(item[key])
+      ))) return prev;
       return { key: historyKey, items: [newItem, ...prev.items].slice(0, 50), changed: true };
     });
   }, [historyKey]);

@@ -1,313 +1,241 @@
-from fastapi import APIRouter, BackgroundTasks, HTTPException
-from fastapi.responses import FileResponse
-from fastapi import UploadFile, File
-
+import asyncio
+import logging
+import os
 import shutil
 import uuid
-import os
-import logging
+
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 
 from app.schemas.text import (
-    TextResponse,
+    Component,
     DetailedSpellCheckResponse,
     FastSpellCheckResponse,
-    SpellCheckResult,
-    TranslateRequest,
+    FileAnalysisResponse,
+    Mode,
     ModifyRequest,
+    ProcessingOptions,
     SpellCheckRequest,
-    RewriteRequest,
+    SpellCheckResult,
     TextRequest,
-    AIAnalysisResult
+    TextResponse,
+    TranslateRequest,
 )
-
 from app.services.ai_service import ai_service
-from app.services.spellcheck_service import spell_service
-from app.services.report_service import report_service
-from app.services.word_report_service import word_report_service
 from app.services.file_reader_service import file_reader_service
-from app.schemas.text import FileAnalysisResponse
-
-
+from app.services.report_service import report_service
+from app.services.spellcheck_service import spell_service
+from app.services.word_report_service import word_report_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-# Helpers
+
 def remove_file(path: str) -> None:
     try:
-        if os.path.exists(path):
-            os.remove(path)
-    except Exception as e:
-        logger.error(f"Failed to delete file {path}: {e}")
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.error("Не вдалося видалити тимчасовий файл.")
 
 
-def make_response(
-    original: str,
-    processed: str,
-    action: str,
-    errors: int = 0
-) -> TextResponse:
-    return TextResponse(
-        original_text=original,
-        processed_text=processed,
-        action=action,
-        char_count=len(original),
-        word_count=len(original.split()),
-        error_count=errors
-    )
+def check_length(text):
+    if len(text) > 5000:
+        raise HTTPException(status_code=400, detail="Перевищено ліміт 5000 символів.")
 
-# Routes
+
+def spelling(text):
+    try:
+        corrected, mistakes = spell_service.get_detailed_stats(text)
+        return corrected, mistakes, Component(source="local")
+    except Exception:
+        return None, [], Component(
+            source="error", code="spelling", message="Локальна перевірка правопису недоступна."
+        )
+
+
+def metadata(mode, **components):
+    sources = {part.source for part in components.values()}
+    if not sources.intersection({"error", "unavailable"}):
+        status = "ok"
+    elif sources.intersection({"local", "cloud", "mock"}):
+        status = "partial"
+    else:
+        status = "error" if "error" in sources else "unavailable"
+    return {"mode": mode, "status": status, "components": components}
+
+
+@router.get("/modes")
+def modes():
+    return {
+        "default": ai_service.default_mode,
+        "mock": ai_service.use_mock,
+        "cloud": ai_service.model is not None,
+    }
+
+
 @router.post("/check", response_model=DetailedSpellCheckResponse)
 async def check_grammar(request: SpellCheckRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        import asyncio
-        corrected_text, mistakes_list = spell_service.get_detailed_stats(request.text)
-        style_text, ai_result_raw, title = await asyncio.gather(
-            ai_service.improve_style(request.text),
-            ai_service.analyze_text(request.text),
-            ai_service.generate_title(request.text)
-        )
-
-        ai_analysis = AIAnalysisResult(
-            style=ai_result_raw.get("style", "Нейтральний"),
-            tonality=ai_result_raw.get("tonality", "Нейтральний"),
-            complexity=ai_result_raw.get("complexity", "B1"),
-        )
-
-        return DetailedSpellCheckResponse(
-            original_text=request.text,
-            char_count=len(request.text),
-            word_count=len(request.text.split()),
-            ai_analysis=ai_analysis,
-            title=title,
-            result=SpellCheckResult(
-                corrected=corrected_text,
-                style_improved=style_text,
-                mistakes=mistakes_list
-            )
-        )
-
-    except Exception:
-        logger.exception("Spell check failed")
-        raise HTTPException(status_code=500, detail="Spell check error")
+    text = request.text
+    check_length(text)
+    ai = ai_service.for_request(request)
+    corrected, mistakes, spell = spelling(text)
+    (style, style_info), (analysis, analysis_info), (title, title_info) = await asyncio.gather(
+        ai.run(ai.improve_style, text),
+        ai.run(ai.analyze_text, text),
+        ai.run(ai.generate_title, text),
+    )
+    return DetailedSpellCheckResponse(
+        **metadata(ai.mode, spellcheck=spell, style=style_info, analysis=analysis_info, title=title_info),
+        original_text=text,
+        char_count=len(text),
+        word_count=len(text.split()),
+        ai_analysis=analysis,
+        title=title,
+        result=SpellCheckResult(corrected=corrected, style_improved=style, mistakes=mistakes),
+    )
 
 
 @router.post("/check/fast", response_model=FastSpellCheckResponse)
 async def check_grammar_fast(request: SpellCheckRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        corrected_text, mistakes_list = spell_service.get_detailed_stats(request.text)
+    check_length(request.text)
+    corrected, mistakes, spell = spelling(request.text)
+    return FastSpellCheckResponse(
+        **metadata("local", spellcheck=spell), mistakes=mistakes, corrected_text=corrected
+    )
 
-        return FastSpellCheckResponse(
-            mistakes=mistakes_list,
-            corrected_text=corrected_text
-        )
 
-    except Exception:
-        logger.exception("Fast spell check failed")
-        raise HTTPException(status_code=500, detail="Fast spell check error")
+async def transform(request, response, action):
+    text = request.text
+    check_length(text)
+    ai = ai_service.for_request(request)
+    if action == "translate":
+        result, info = await ai.run(ai.translate, text, request.target_language)
+    elif action in ("summarize", "expand"):
+        method = ai.summarize if action == "summarize" else ai.expand
+        result, info = await ai.run(method, text, request.percentage)
+    else:
+        method = {"describe": ai.describe_text, "keywords": ai.get_keywords, "rewrite": ai.rewrite}[action]
+        result, info = await ai.run(method, text)
+
+    if info.source == "unavailable":
+        response.status_code = 403
+    elif info.source == "error":
+        response.status_code = {"timeout": 504, "rate_limit": 429, "unavailable": 503}.get(info.code, 502)
+    translation = result if action == "translate" else None
+    return TextResponse(
+        **metadata(ai.mode, **{action: info}),
+        original_text=text if result is not None else None,
+        processed_text=translation["translated"] if translation else result,
+        corrected_text=translation["corrected"] if translation else None,
+        action=action,
+        error_count=int(result is None),
+        char_count=len(text),
+        word_count=len(text.split()),
+    )
 
 
 @router.post("/describe", response_model=TextResponse)
-async def describe_text(request: SpellCheckRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        result = await ai_service.describe_text(request.text)
-        return make_response(request.text, result, "describe")
-    except Exception:
-        logger.exception("Describe failed")
-        raise HTTPException(status_code=500, detail="Describe error")
+async def describe_text(request: SpellCheckRequest, response: Response):
+    return await transform(request, response, "describe")
 
 
 @router.post("/keywords", response_model=TextResponse)
-async def get_keywords(request: SpellCheckRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        result = await ai_service.get_keywords(request.text)
-        return make_response(request.text, result, "keywords")
-    except Exception:
-        logger.exception("Keywords failed")
-        raise HTTPException(status_code=500, detail="Keywords error")
+async def get_keywords(request: SpellCheckRequest, response: Response):
+    return await transform(request, response, "keywords")
 
 
 @router.post("/translate", response_model=TextResponse)
-async def translate_text(request: TranslateRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        result = await ai_service.translate(request.text, request.target_language)
-        
-        translated_text = result.get("translated", "")
-        corrected_text = result.get("corrected", request.text)
-        
-        response = make_response(request.text, translated_text, "translate")
-        response.corrected_text = corrected_text
-        return response
-
-    except Exception:
-        logger.exception("Translate failed")
-        raise HTTPException(status_code=500, detail="Translation error")
+async def translate_text(request: TranslateRequest, response: Response):
+    return await transform(request, response, "translate")
 
 
 @router.post("/summarize", response_model=TextResponse)
-async def summarize_text(request: ModifyRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        result = await ai_service.summarize(request.text, request.percentage)
-        return make_response(request.text, result, "summarize")
-
-    except Exception:
-        logger.exception("Summarize failed")
-        raise HTTPException(status_code=500, detail="Summarization error")
+async def summarize_text(request: ModifyRequest, response: Response):
+    return await transform(request, response, "summarize")
 
 
 @router.post("/expand", response_model=TextResponse)
-async def expand_text(request: ModifyRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        result = await ai_service.expand(request.text, request.percentage)
-        return make_response(request.text, result, "expand")
-
-    except Exception:
-        logger.exception("Expand failed")
-        raise HTTPException(status_code=500, detail="Text expansion error")
+async def expand_text(request: ModifyRequest, response: Response):
+    return await transform(request, response, "expand")
 
 
 @router.post("/rewrite", response_model=TextResponse)
-async def rewrite_text(request: RewriteRequest):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        result = await ai_service.rewrite(request.text)
-        return make_response(request.text, result, "rewrite")
+async def rewrite_text(request: SpellCheckRequest, response: Response):
+    return await transform(request, response, "rewrite")
 
+
+async def report(request, background_tasks, generate, extension, media_type):
+    check_length(request.text)
+    title = request.custom_title
+    source = "local"
+    if not title or not title.strip():
+        ai = ai_service.for_request(request, automatic=True)
+        if ai.mode == "mock" and not ai.blocked:
+            title, info = await ai.run(ai.generate_title, request.text)
+            source = info.source
+        else:
+            title = "Звіт про перевірку тексту"
+    try:
+        path = generate(request.text, title or "Звіт про перевірку тексту")
     except Exception:
-        logger.exception("Rewrite failed")
-        raise HTTPException(status_code=500, detail="Rewrite error")
+        raise HTTPException(500, "Не вдалося створити звіт.") from None
+    background_tasks.add_task(remove_file, path)
+    return FileResponse(
+        path=path, filename=f"AI_Report.{extension}", media_type=media_type,
+        headers={"X-Processing-Source": "local", "X-Title-Source": source},
+    )
 
 
 @router.post("/report/pdf")
-async def get_pdf_report(
-    request: TextRequest,
-    background_tasks: BackgroundTasks
-):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        if request.custom_title and request.custom_title.strip():
-            title = request.custom_title
-        else:
-            title = await ai_service.generate_title(request.text)
+async def get_pdf_report(request: TextRequest, background_tasks: BackgroundTasks):
+    return await report(request, background_tasks, report_service.generate_pdf, "pdf", "application/pdf")
 
-        file_path = report_service.generate_pdf(request.text, title)
-
-        background_tasks.add_task(remove_file, file_path)
-
-        return FileResponse(
-            path=file_path,
-            filename="AI_Report.pdf",
-            media_type="application/pdf"
-        )
-
-    except Exception:
-        logger.exception("PDF generation failed")
-        raise HTTPException(status_code=500, detail="PDF generation error")
-    
 
 @router.post("/report/word")
-async def get_word_report(
-    request: TextRequest,
-    background_tasks: BackgroundTasks
-):
-    if len(request.text) > 5000:
-        raise HTTPException(status_code=400, detail="Text exceeds 5000 characters limit")
-    try:
-        if request.custom_title and request.custom_title.strip():
-            title = request.custom_title
-        else:
-            title = await ai_service.generate_title(request.text)
-
-        file_path = word_report_service.generate_docx(
-            request.text,
-            title
-        )
-
-        background_tasks.add_task(remove_file, file_path)
-
-        return FileResponse(
-            path=file_path,
-            filename="AI_Report.docx",
-            media_type=(
-                "application/vnd.openxmlformats-officedocument."
-                "wordprocessingml.document"
-            )
-        )
-
-    except Exception:
-        raise HTTPException(
-            status_code=500,
-            detail="Word report generation error"
-        )
-    
-    
-@router.post("/analyze/file", response_model=FileAnalysisResponse)
-async def analyze_file(file: UploadFile = File(...)):
-    if not (file.filename.endswith(".docx") or file.filename.endswith(".pdf")):
-        raise HTTPException(status_code=400, detail="Only .docx and .pdf files are supported")
-
-    temp_dir = "temp_uploads"
-    os.makedirs(temp_dir, exist_ok=True)
-
-    temp_path = os.path.join(
-        temp_dir,
-        f"{uuid.uuid4()}_{file.filename}"
+async def get_word_report(request: TextRequest, background_tasks: BackgroundTasks):
+    return await report(
+        request, background_tasks, word_report_service.generate_docx, "docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
 
+
+@router.post("/analyze/file", response_model=FileAnalysisResponse)
+async def analyze_file(
+    file: UploadFile = File(...), mode: Mode | None = Form(None), private: bool = Form(False)
+):
+    extension = os.path.splitext(file.filename or "")[1].lower()
+    if extension not in (".docx", ".pdf"):
+        raise HTTPException(400, "Підтримуються лише DOCX та PDF.")
+
+    temp_path = os.path.join("temp_uploads", f"{uuid.uuid4()}{extension}")
     try:
+        os.makedirs("temp_uploads", exist_ok=True)
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-
-        if file.filename.endswith(".docx"):
-            text = file_reader_service.read_docx(temp_path)
-        else:
-            text = file_reader_service.read_pdf(temp_path)
-
-        if not text.strip():
-            raise HTTPException(status_code=400, detail="Document is empty")
-
-        # Обмежуємо довжину тексту до 5000 символів
-        if len(text) > 5000:
-            text = text[:5000]
-
-        # spellcheck
-        corrected_text, mistakes = spell_service.get_detailed_stats(text)
-
-        summary = await ai_service.describe_text(text)
-
-        return FileAnalysisResponse(
-            filename=file.filename,
-            original_text=text,
-            char_count=len(text),
-            word_count=len(text.split()),
-            summary=summary,
-            spellcheck=SpellCheckResult(
-                corrected=corrected_text,
-                style_improved=await ai_service.improve_style(text),
-                mistakes=mistakes
-            )
-        )
-
+        reader = file_reader_service.read_docx if extension == ".docx" else file_reader_service.read_pdf
+        text = reader(temp_path)
+    except Exception:
+        raise HTTPException(400, "Не вдалося прочитати документ.") from None
     finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
+        remove_file(temp_path)
 
+    if not text.strip():
+        raise HTTPException(400, "Документ не містить тексту.")
 
-
-
+    text = text[:5000]
+    corrected, mistakes, spell = spelling(text)
+    ai = ai_service.for_request(ProcessingOptions(mode=mode, private=private), automatic=True)
+    summary, summary_info = await ai.run(ai.describe_text, text)
+    style, style_info = await ai.run(ai.improve_style, text)
+    return FileAnalysisResponse(
+        **metadata(ai.mode, document=Component(source="local"), spellcheck=spell,
+                   summary=summary_info, style=style_info),
+        filename=file.filename,
+        original_text=text,
+        char_count=len(text),
+        word_count=len(text.split()),
+        summary=summary,
+        spellcheck=SpellCheckResult(corrected=corrected, style_improved=style, mistakes=mistakes),
+    )

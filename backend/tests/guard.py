@@ -9,8 +9,9 @@ from unittest.mock import patch
 
 
 @contextmanager
-def mock_mode():
-    with patch.dict(os.environ, USE_MOCK_AI="true", PYTHON_DOTENV_DISABLED="1"):
+def mock_mode(*, local=False):
+    mode = "false" if local else "true"
+    with patch.dict(os.environ, USE_MOCK_AI=mode, ALLOW_CLOUD_AI="false", PYTHON_DOTENV_DISABLED="1"):
         os.environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
         for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"):
             os.environ.pop(key, None)

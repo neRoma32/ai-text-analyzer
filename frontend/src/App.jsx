@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { HeaderTopBar } from './components/layout/HeaderTopBar';
 import { Sidebar } from './components/layout/Sidebar';
+import { ProcessingBar } from './components/editor/ProcessingBar';
 import { EditorArea } from './components/editor/EditorArea';
 import { ResultArea } from './components/result/ResultArea';
 import { MistakesPanel } from './components/result/MistakesPanel';
@@ -34,6 +35,7 @@ function MainAnalyzerApp() {
   }, []);
 
   const {
+    processing, changeProcessing, capabilities, result, components, spelling, error,
     inputText,
     setInputText,
     outputText,
@@ -72,6 +74,9 @@ function MainAnalyzerApp() {
     handleUndo,
     handleEditorAction
   } = useTextAnalyzer();
+  if (!capabilities) return <p role="status" className="p-6">Перевіряємо доступні режими…</p>;
+  const busy = isLoading || isAssistantLoading;
+  const localOnly = processing.mode === 'local';
 
   return (
     <div className="h-screen w-full flex flex-col bg-background text-text overflow-hidden">
@@ -90,7 +95,8 @@ function MainAnalyzerApp() {
         <div className={`transition-all duration-300 ease-in-out ${isSidebarOpen ? 'w-64 translate-x-0' : 'w-64 -translate-x-full md:w-0'} md:relative absolute top-0 left-0 z-40 h-full flex-shrink-0 overflow-hidden`}>
           <div className="w-64 h-full">
             <Sidebar 
-              isLoading={isLoading}
+              processing={processing}
+              isLoading={busy}
               disabled={!inputText || inputText.length > 5000}
               selectedMode={selectedMode}
               setSelectedMode={setSelectedMode}
@@ -107,11 +113,15 @@ function MainAnalyzerApp() {
         </div>
 
         {/* Main Content Area */}
-        <main className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
-          <div className="flex-1 flex flex-col lg:flex-row gap-4 lg:gap-6 min-h-0">
+        <main className="flex-1 min-w-0 flex flex-col p-3 md:p-5 overflow-y-auto">
+          <ProcessingBar processing={processing} onChange={changeProcessing} capabilities={capabilities}
+            error={error} result={result} spelling={spelling} />
+          <div className="flex-auto flex flex-col xl:flex-row gap-4 xl:gap-5 xl:min-h-[680px]">
             {/* Left Column - Input */}
-            <div className="flex-1 flex flex-col min-w-0 min-h-[400px]">
+            <div className="flex-auto xl:flex-1 flex flex-col min-w-0 min-h-[620px]">
               <EditorArea
+                processing={processing}
+                spelling={spelling}
                 text={inputText}
                 setText={setInputText}
                 stats={getStats(inputText)}
@@ -135,8 +145,11 @@ function MainAnalyzerApp() {
 
             {/* Middle Column - Result */}
             {selectedMode !== 'analyze' && (
-              <div className="flex-1 flex flex-col min-w-0 min-h-[400px]">
+              <div className="flex-auto xl:flex-1 flex flex-col min-w-0 min-h-[620px]">
                 <ResultArea
+                  processing={processing}
+                  result={result}
+                  onTranslate={handleMainAction}
                   text={outputText}
                   setText={setOutputText}
                   stats={getStats(outputText)}
@@ -151,13 +164,17 @@ function MainAnalyzerApp() {
 
             {/* Right Column - Assistant */}
             {isAssistantOpen && selectedMode === 'analyze' && (
-              <div className="w-full lg:w-[420px] flex-shrink-0 flex flex-col min-h-[400px]">
+              <div className="w-full xl:w-[400px] flex-shrink-0 flex flex-col h-[720px] xl:h-auto xl:min-h-0">
                 <MistakesPanel 
+                  components={components}
+                  spelling={spelling}
+                  result={result}
+                  localOnly={localOnly}
                   mistakes={mistakes}
                   inputText={inputText}
                   aiAnalysis={aiAnalysis}
                   assistantResult={assistantResult}
-                  isAssistantLoading={isAssistantLoading}
+                  isAssistantLoading={busy}
                   onDescribe={handleAssistantDescribe}
                   onKeywords={handleAssistantKeywords}
                   onImprove={handleAssistantImprove}
@@ -200,7 +217,7 @@ function App() {
 
         {/* Authenticated only access routes */}
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<MainAnalyzerApp />} />
+          <Route path="/" element={<MainAnalyzerApp key={currentUser?.id} />} />
         </Route>
 
         {/* Fallback wildcard router */}

@@ -1,6 +1,7 @@
 """Запускати з backend через python -m tests.browser при запущеному Vite."""
 
 import subprocess
+import sys
 import threading
 import time
 from contextlib import chdir
@@ -13,18 +14,19 @@ from tests.guard import cached_languagetool, mock_mode
 from tests.samples import make_docx, make_pdf
 
 
-def run():
+def run(local):
     from app.main import app
     from app.services.ai_service import ai_service
     from app.services.spellcheck_service import spell_service
 
     scenario = Path(__file__).with_suffix(".cjs").resolve()
     with spell_service._tool, TemporaryDirectory() as folder, chdir(folder):
-        assert ai_service.use_mock
+        assert ai_service.use_mock == (not local)
+        assert ai_service.model is None and not ai_service.allow_cloud
         Path("sample.docx").write_bytes(make_docx("Український текст. Ґґ Єє Іі Її"))
         Path("second.docx").write_bytes(make_docx("Інший документ для перевірки."))
         Path("sample.pdf").write_bytes(make_pdf("Sample PDF for import."))
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000))
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False))
         thread = threading.Thread(target=server.run)
         thread.start()
         try:
@@ -40,5 +42,6 @@ def run():
 
 
 if __name__ == "__main__":
-    with mock_mode(), cached_languagetool():
-        run()
+    local = sys.argv[1:] == ["--local"]
+    with mock_mode(local=local), cached_languagetool():
+        run(local)
