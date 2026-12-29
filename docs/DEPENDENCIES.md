@@ -1,5 +1,11 @@
 # Залежності й сумісність
 
+<a id="p11"></a>
+
+## P11 · Позиції LanguageTool
+
+Нових пакетів немає. У локальній парі LanguageTool 6.8 та language-tool-python 4.0.0 `Match.offset` уже враховує не-BMP символи перед збігом, а `Match.error_length` зберігає довжину Java у UTF-16. Після оновлення перевірте цей контракт через [синтетичний збіг із символом усередині](../backend/tests/test_api.py), [реальну інтеграцію](../backend/tests/test_languagetool.py) і [браузерний сценарій](TESTING.md#p11). Якщо бібліотека почне перераховувати також довжину, слід прибрати її повторний перерахунок у сервісі правопису.
+
 ## P09 · Приймання та розбір документів
 
 Версії P08 збережено. У [прийманні multipart](../backend/app/services/document_upload.py) використано Starlette 1.11.2 і python-multipart 0.0.37. У цій версії `max_part_size` обмежує звичайні поля. Для файла лічильник у callback перевіряє байти до запису. При оновленнях звірити `_current_part`, `_files_to_close_on_error`, поріг `spool_max_size` і повторити [перевірки меж та переривань](TESTING.md#p09). Парсер запускається поточним інтерпретатором через subprocess. Використано наявні python-docx, pypdf та стандартні zipfile і zlib.
