@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { api } from '../services/api';
+import { editorMistakes, moveIgnored } from '../services/mistakes';
 import { useHistory } from './useHistory';
 
-const normalize = text => text.replace(/\r\n/g, '\n');
+const normalize = text => text.replace(/\r\n?/g, '\n');
 const checkDetails = 'правопис локально, стиль, аналіз і заголовок у Gemini (до трьох запитів без урахування повторів)';
 
 function authorize(processing, action) {
@@ -46,10 +47,8 @@ export const useTextAnalyzer = () => {
   const [previous, setPrevious] = useState(null);
   const lastInputText = previous?.text ?? null;
 
-  const mistakes = ignoredMistakes.length === 0 ? foundMistakes : foundMistakes.filter(m => {
-    const word = inputText.substring(m.offset, m.offset + m.length);
-    return !ignoredMistakes.includes(`${word}-${m.message}`);
-  });
+  const mistakes = useMemo(() => editorMistakes(inputText, foundMistakes, ignoredMistakes),
+    [inputText, foundMistakes, ignoredMistakes]);
 
   // P05. Один номер для тексту, файла, напряму роботи та дозволів на обробку.
   const revision = useRef(0);
@@ -80,16 +79,14 @@ export const useTextAnalyzer = () => {
     setError('');
   };
 
-  const setInputText = (value, processed = false) => {
+  const setInputText = (value, processed = false, caret) => {
     const text = normalize(typeof value === 'function' ? value(inputText) : value);
     invalidateRequests();
     setInput({ text, processed });
     setMistakes([]);
     setSpelling(null);
-    if (!text.trim()) {
-      setIgnoredMistakes([]);
-      if (!uploadedFile) setImportInfo(null);
-    }
+    setIgnoredMistakes(items => moveIgnored(items, inputText, text, caret));
+    if (!text.trim() && !uploadedFile) setImportInfo(null);
     setResult({});
   };
 
@@ -97,7 +94,6 @@ export const useTextAnalyzer = () => {
     if (next.mode === processing.mode && next.private === processing.private) return;
     // Нова згода не повинна запускати переклад попереднього тексту.
     setInputText(inputText, selectedMode === 'translate');
-    setIgnoredMistakes([]);
     setProcessing(next);
     if (uploadedFile && !inputText) {
       setUploadedFile(null);
@@ -181,6 +177,7 @@ export const useTextAnalyzer = () => {
       };
       if (finalInput !== text) {
         setPrevious({ text, importInfo });
+        setIgnoredMistakes(items => moveIgnored(items, text, finalInput));
         setInput({ text: finalInput, processed: true });
         next.originalText = text;
       }
@@ -249,7 +246,7 @@ export const useTextAnalyzer = () => {
         assistantResult: { type, text: data.processed_text },
       };
       setResult(next);
-      save({ ...next, mode: selectedMode, inputText, mistakes,
+      save({ ...next, mode: selectedMode, inputText, mistakes: foundMistakes,
         components: { ...next.components, ...(spelling && { spellcheck: spelling }) } });
     } catch (err) {
       if (version === revision.current) setError(errorMessage(err));
@@ -378,33 +375,26 @@ export const useTextAnalyzer = () => {
   };
 
   const applyCorrection = (mistake, suggestion) => {
+    if (!mistakes.includes(mistake) || !mistake.suggestions.includes(suggestion)) return;
+    const { start, end, offset, length } = mistake;
+    const replacement = normalize(suggestion);
     setPrevious({ text: inputText, importInfo });
-    const { offset, length } = mistake;
-    const newText = inputText.substring(0, offset) + suggestion + inputText.substring(offset + length);
-    setInputText(newText);
+    setInputText(inputText.slice(0, start) + replacement + inputText.slice(end), false, start + replacement.length);
 
-    const lengthDifference = suggestion.length - length;
-
-    setMistakes(
-      mistakes
-        .filter(m => m.offset !== mistake.offset)
-        .map(m => {
-          if (m.offset > mistake.offset) {
-            return { ...m, offset: m.offset + lengthDifference };
-          }
-          return m;
-        })
-    );
+    // До наступної локальної перевірки залишаємо лише неперетнуті позначки.
+    const delta = Array.from(replacement).length - length;
+    setMistakes(foundMistakes.flatMap(m => {
+      if (!Number.isInteger(m?.offset) || !Number.isInteger(m.length) || m.offset < 0 || m.length <= 0) return [];
+      if (m.offset + m.length <= offset) return [m];
+      if (m.offset >= offset + length) return [{ ...m, offset: m.offset + delta }];
+      return [];
+    }));
   };
 
-  const dismissMistake = (mistakeOffset) => {
-    const mistakeToDismiss = mistakes.find(m => m.offset === mistakeOffset);
-    if (mistakeToDismiss) {
-      const word = inputText.substring(mistakeToDismiss.offset, mistakeToDismiss.offset + mistakeToDismiss.length);
-      const mistakeId = `${word}-${mistakeToDismiss.message}`;
-      setIgnoredMistakes(prev => [...prev, mistakeId]);
-    }
-    setMistakes((prev) => prev.filter(m => m.offset !== mistakeOffset));
+  const dismissMistake = (mistake, all) => {
+    if (!mistakes.includes(mistake)) return;
+    const { key, start, end } = mistake;
+    setIgnoredMistakes(items => [...items, { key, start, end, all }]);
   };
 
   return {

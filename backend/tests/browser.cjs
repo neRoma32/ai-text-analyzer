@@ -75,7 +75,11 @@ async function analyze(page, stable) {
   const fast = await post(page, 'check/fast', () => editor.fill(sample))
   const typo = fast.mistakes.find(m => sample.slice(m.offset, m.offset + m.length) === 'помилкка')
   assert.ok(typo.suggestions.length)
-  await page.locator('mark').filter({ hasText: 'помилкка' }).hover()
+  const mark = page.locator('mark').filter({ hasText: 'помилкка' })
+  await mark.waitFor()
+  const box = await mark.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.getByRole('dialog', { name: 'Виправлення' }).getByText('помилкка', { exact: true }).waitFor()
   await page.getByRole('button', { name: typo.suggestions[0], exact: true }).waitFor()
   await page.mouse.move(0, 0)
   console.log('Fast check and suggestion OK')
@@ -682,10 +686,15 @@ async function main() {
   assert.ok(!process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY)
   const local = process.env.USE_MOCK_AI === 'false'
   if (!local) assert.equal(process.env.USE_MOCK_AI, 'true')
-  const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true })
+  const editorTest = process.env.P11_EDITOR === '1'
+  const options = { channel: 'chrome', chromiumSandbox: true }
+  const viewport = { width: 1600, height: 1000 }
+  const browser = editorTest
+    ? await chromium.launchPersistentContext('', { ...options, viewport })
+    : await chromium.launch(options)
   try {
-    console.log('Chrome', browser.version())
-    const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
+    console.log('Chrome', (editorTest ? browser.browser() : browser).version())
+    const page = editorTest ? browser.pages()[0] : await browser.newPage({ viewport })
     const errors = []
     const stable = observeRequests(page)
     let modesRequests = 0
@@ -708,6 +717,11 @@ async function main() {
     await signIn(page)
     await modeButton(page).waitFor()
     assert.equal(modesRequests, 1)
+    if (editorTest) {
+      await require('./editor.cjs')({ page, post, sample, stable })
+      assert.deepEqual(errors, [])
+      return
+    }
     if (local) {
       await localWithoutKeys(page, stable)
       await cloudInterface(page, stable)

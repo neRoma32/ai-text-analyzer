@@ -1,6 +1,7 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { FileText, Undo2, Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { MistakePopover } from './MistakePopover';
 import { DocumentViewer } from './DocumentViewer';
 import { ResultActionsPanel } from '../result/ResultActionsPanel';
 import { api } from '../../services/api';
@@ -34,35 +35,45 @@ export const EditorArea = ({
   const backdropRef = useRef(null);
   const closeTimer = useRef(null);
 
-  const [popoverState, setPopoverState] = useState({ open: false, top: 0, left: 0 });
-  const [activeMistake, setActiveMistake] = useState(null);
+  const [popover, setActive] = useState(null);
+  const active = popover && mistakes.includes(popover.mistake) ? popover : null;
   const [isDragging, setIsDragging] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  const handleClosePopover = useCallback(() => {
+  const close = useCallback(() => {
     clearTimeout(closeTimer.current);
-    setPopoverState(prev => prev.open ? { ...prev, open: false } : prev);
+    setActive(null);
   }, []);
 
-  useEffect(() => {
-    const handleWindowResize = () => {
-      handleClosePopover();
-      if (textFieldRef.current && backdropRef.current) {
-        backdropRef.current.scrollTop = textFieldRef.current.scrollTop;
-        backdropRef.current.scrollLeft = textFieldRef.current.scrollLeft;
-      }
-    };
-    window.addEventListener('resize', handleWindowResize);
-    return () => window.removeEventListener('resize', handleWindowResize);
-  }, [handleClosePopover]);
+  const syncScroll = useCallback(() => {
+    const field = textFieldRef.current;
+    const layer = backdropRef.current;
+    if (!field || !layer) return;
+    layer.scrollTop = field.scrollTop;
+    layer.scrollLeft = field.scrollLeft;
+  }, []);
 
-  // Sync scroll positions when the text content changes to prevent scroll height jumps
-  useEffect(() => {
-    if (textFieldRef.current && backdropRef.current) {
-      backdropRef.current.scrollTop = textFieldRef.current.scrollTop;
-      backdropRef.current.scrollLeft = textFieldRef.current.scrollLeft;
-    }
-  }, [text]);
+  useLayoutEffect(syncScroll, [syncScroll, text, mistakes, viewMode, uploadedFile]);
+
+  useLayoutEffect(() => {
+    const field = textFieldRef.current;
+    if (!field) return;
+    const reposition = () => {
+      syncScroll();
+      close();
+    };
+    const observer = new ResizeObserver(reposition);
+    observer.observe(field);
+    const main = field.closest('main');
+    main?.addEventListener('scroll', close);
+    window.addEventListener('resize', reposition);
+    return () => {
+      clearTimeout(closeTimer.current);
+      observer.disconnect();
+      main?.removeEventListener('scroll', close);
+      window.removeEventListener('resize', reposition);
+    };
+  }, [syncScroll, close, uploadedFile, viewMode]);
 
   const downloadFile = async (type) => {
     if (!text) return;
@@ -133,87 +144,60 @@ export const EditorArea = ({
     }
   };
 
-  const handleScroll = (e) => {
-    if (backdropRef.current) {
-      backdropRef.current.scrollTop = e.target.scrollTop;
-      backdropRef.current.scrollLeft = e.target.scrollLeft;
+  const keepOpen = () => clearTimeout(closeTimer.current);
+  const leave = (event) => {
+    keepOpen();
+    if (!active?.keyboard || event.type === 'blur') closeTimer.current = setTimeout(close, 350);
+  };
+
+  // Шар не перехоплює події textarea. Для перенесеного слова враховуємо кожен рядок.
+  const locate = event => {
+    if (event.buttons || !mistakes.length || active?.keyboard) return;
+    if (event.type === 'click' && event.target.selectionStart !== event.target.selectionEnd) return;
+    const marks = backdropRef.current.querySelectorAll('mark');
+    for (let i = 0; i < marks.length; i++) {
+      for (const rect of marks[i].getClientRects()) {
+        if (event.clientX >= rect.left && event.clientX < rect.right &&
+            event.clientY >= rect.top && event.clientY < rect.bottom + 3) {
+          keepOpen();
+          if (active?.mistake !== mistakes[i] || active.rect.top !== rect.top) {
+            setActive({ mistake: mistakes[i], rect });
+          }
+          return;
+        }
+      }
     }
-    handleClosePopover();
+    if (active) leave();
   };
 
-  const handleMistakeHover = (event, mistake) => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    const rect = event.currentTarget.getBoundingClientRect();
-    setPopoverState({
-      open: true,
-      top: rect.bottom + window.scrollY,
-      left: rect.left + window.scrollX
-    });
-    setActiveMistake(mistake);
+  const handleKeyDown = event => {
+    close();
+    if (!event.altKey || event.key !== 'ArrowDown') return;
+    const caret = event.currentTarget.selectionStart;
+    const index = mistakes.findIndex(m => caret >= m.start && caret < m.end);
+    if (index < 0) return;
+    event.preventDefault();
+    const mark = backdropRef.current.querySelectorAll('mark')[index];
+    const range = document.createRange();
+    range.setStart(mark.firstChild, caret - mistakes[index].start);
+    range.setEnd(mark.firstChild, caret - mistakes[index].start + 1);
+    setActive({ mistake: mistakes[index], rect: range.getBoundingClientRect(), keyboard: true });
   };
 
-  const handleMistakeLeave = () => {
-    closeTimer.current = setTimeout(handleClosePopover, 350);
-  };
-
-  const handlePopoverEnter = () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-  };
-
-  const handleApplySuggestion = (suggestion) => {
-    if (activeMistake && applyCorrection) {
-      applyCorrection(activeMistake, suggestion);
-      handleClosePopover();
-    }
+  const returnFocus = () => {
+    close();
+    textFieldRef.current?.focus({ preventScroll: true });
   };
 
   const renderHighlights = () => {
-    if (!mistakes || mistakes.length === 0) {
-      return (
-        <>
-          {text}
-          {'\n'}
-        </>
-      );
-    }
-
-    const sortedMistakes = [...mistakes].sort((a, b) => a.offset - b.offset);
     const parts = [];
-    let lastIndex = 0;
-
-    sortedMistakes.forEach((mistake, idx) => {
-      if (mistake.offset > lastIndex) {
-        parts.push(<span key={`text-${idx}`}>{text.substring(lastIndex, mistake.offset)}</span>);
-      }
-
-      parts.push(
-        <mark
-          key={`mark-${idx}`}
-          onMouseEnter={(e) => handleMistakeHover(e, mistake)}
-          onMouseLeave={handleMistakeLeave}
-          onClick={() => {
-            if (textFieldRef.current) {
-              textFieldRef.current.focus();
-              textFieldRef.current.setSelectionRange(mistake.offset, mistake.offset);
-            }
-          }}
-          className="bg-transparent text-transparent border-b-2 border-red-500 pb-[2px] cursor-pointer pointer-events-auto transition-colors hover:bg-red-500/10"
-        >
-          {text.substring(mistake.offset, mistake.offset + mistake.length)}
-        </mark>
-      );
-
-      lastIndex = mistake.offset + mistake.length;
-    });
-
-    if (lastIndex < text.length) {
-      parts.push(<span key={`text-end`}>{text.substring(lastIndex)}</span>);
+    let last = 0;
+    for (const { start, end, word } of mistakes) {
+      parts.push(text.slice(last, start));
+      parts.push(<mark key={start} className="bg-transparent text-transparent underline decoration-red-500 decoration-2 underline-offset-4">{word}</mark>);
+      last = end;
     }
-
-    // Always append a trailing newline so that the backdrop div height 
-    // matches the scroll height behavior of the textarea.
-    parts.push(<span key="trailing-newline">{'\n'}</span>);
-
+    parts.push(text.slice(last));
     return parts;
   };
 
@@ -234,16 +218,22 @@ export const EditorArea = ({
         placeholder="Введіть текст..."
         value={text}
         onChange={(e) => {
-          setText(e.target.value);
-          handleClosePopover();
+          setText(e.target.value, false, e.target.selectionStart);
+          close();
         }}
-        onScroll={handleScroll}
+        aria-keyshortcuts="Alt+ArrowDown"
+        onKeyDown={handleKeyDown}
+        onMouseMove={locate}
+        onMouseLeave={leave}
+        onMouseDown={close}
+        onClick={locate}
+        onScroll={() => { syncScroll(); close(); }}
         disabled={isLoading}
       />
 
-      {/* Backdrop for highlights (Must be IN FRONT of textarea to catch hover events) */}
       <div
         ref={backdropRef}
+        aria-hidden="true"
         className="absolute inset-0 w-full h-full text-transparent pointer-events-none overflow-y-auto overflow-x-hidden no-scrollbar z-10 editor-sync-text"
       >
         {renderHighlights()}
@@ -311,58 +301,17 @@ export const EditorArea = ({
         )}
       </div>
 
-      {/* Mistake Popover */}
-      {popoverState.open && mistakes.includes(activeMistake) && (!uploadedFile || viewMode === 'text') && (
-        <div
-          className="fixed z-[1300] bg-surface border border-border rounded-xl shadow-soft-dark p-3 min-w-[220px]"
-          style={{ top: popoverState.top + 8, left: popoverState.left }}
-          onMouseEnter={handlePopoverEnter}
-          onMouseLeave={handleMistakeLeave}
-        >
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-sm text-textMuted font-medium">Виправлення</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-accent-100 text-accent-600">BETA</span>
-            </div>
-
-            {activeMistake.suggestions && activeMistake.suggestions.length > 0 ? (
-              <div className="flex flex-col gap-1">
-                {activeMistake.suggestions.map((suggestion, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => handleApplySuggestion(suggestion)}
-                    className="text-left px-2 py-1.5 rounded-lg text-accent-600 font-semibold hover:bg-surfaceHover transition-colors"
-                  >
-                    {suggestion === "" ? (
-                      <span className="text-red-500 italic text-sm font-normal">[Видалити зайве]</span>
-                    ) : suggestion === " " ? (
-                      <span className="text-orange-500 italic text-sm font-normal">[Замінити на пробіл]</span>
-                    ) : (
-                      suggestion
-                    )}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="bg-surfaceHover rounded-lg p-2 border border-border border-dashed">
-                <p className="text-sm font-medium text-text mb-1">{activeMistake.message || 'Без варіантів'}</p>
-                <p className="text-xs text-textMuted">✍️ Відредагуйте вручну.</p>
-              </div>
-            )}
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (dismissMistake && activeMistake) dismissMistake(activeMistake.offset);
-                handleClosePopover();
-              }}
-              className="mt-1 w-full justify-start text-textMuted"
-            >
-              Ігнорувати
-            </Button>
-          </div>
-        </div>
+      {active && !isLoading && viewMode === 'text' && (
+        <MistakePopover active={active} onEnter={keepOpen} onLeave={leave} onClose={returnFocus}
+          onApply={suggestion => {
+            applyCorrection(active.mistake, suggestion);
+            returnFocus();
+          }}
+          onIgnore={all => {
+            dismissMistake(active.mistake, all);
+            returnFocus();
+          }}
+        />
       )}
 
       {/* Quick Text Actions (Shorten, Expand, Paraphrase) in Analyze Mode */}

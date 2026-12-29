@@ -1,5 +1,6 @@
 """Запускати з backend через python -m tests.browser при запущеному Vite."""
 
+import os
 import subprocess
 import sys
 import threading
@@ -26,6 +27,11 @@ def run(local):
         Path("sample.docx").write_bytes(make_docx("Український текст. Ґґ Єє Іі Її"))
         Path("second.docx").write_bytes(make_docx("Інший документ для перевірки."))
         Path("sample.pdf").write_bytes(make_pdf("Sample PDF for import."))
+        if os.getenv("P11_EDITOR") == "1":
+            from app.services.report_service import report_service
+
+            Path("editor.docx").write_bytes(make_docx("Це помилкка."))
+            Path("editor.pdf").write_bytes(report_service.generate_pdf("Це помилкка.", "Текст"))
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False))
         thread = threading.Thread(target=server.run)
         thread.start()

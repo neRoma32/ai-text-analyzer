@@ -100,6 +100,15 @@
     scrollbar-width: none;  /* Firefox */
   }
 
+  /* Зберігаємо останній порожній рядок, не додаючи символів до копії тексту. */
+  div.editor-sync-text::after {
+    content: "\A";
+  }
+
+  .editor-sync-text mark {
+    text-decoration-skip-ink: none;
+  }
+
   .editor-sync-text {
     font-family: 'Inter', sans-serif !important;
     font-size: 16px !important;
