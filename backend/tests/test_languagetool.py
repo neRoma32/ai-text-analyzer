@@ -46,3 +46,23 @@ def test_correct_ukrainian(client):
     assert response.status_code == 200
     assert response.json()["mistakes"] == []
     assert response.json()["corrected_text"] == text
+
+
+@pytest.mark.parametrize("text", [
+    "🙂 Це помилкка після емодзі.",
+    "Це помилкка після слова 🙂.",
+    "🙂🙂 Це\tпомилкка\u00a0після табуляції.",
+    "Ґанок, Європа, Україна, їжак, об’єкт, п'ять — помилкка.",
+    "Cafe\u0301\r\n\r\nЦе помилкка.",
+    "Це помилкка.\n\nЩе одна помилкка.",
+])
+def test_unicode_positions(client, local_tool, text):
+    word = "помилкка"
+    positions = [pos for pos in range(len(text)) if text.startswith(word, pos)]
+    raw = local_tool.check(text)
+    assert [m.offset for m in raw if text[m.offset:m.offset + m.error_length] == word] == positions
+    data = client.post("check/fast", json={"text": text}).json()
+    actual = [m["offset"] for m in data["mistakes"]
+              if text[m["offset"]:m["offset"] + m["length"]] == word]
+    assert actual == positions
+    assert word not in data["corrected_text"]

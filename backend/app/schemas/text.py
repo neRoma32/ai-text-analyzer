@@ -25,8 +25,8 @@ class ProcessingResponse(BaseModel):
 class Mistake(BaseModel):
     message: str
     suggestions: List[str]
-    offset: int
-    length: int
+    offset: int = Field(ge=0, description="Початок у кодових точках Unicode від нуля.")
+    length: int = Field(gt=0, description="Довжина в кодових точках Unicode.")
     category: str = "Інше"
 
 

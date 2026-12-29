@@ -13,11 +13,25 @@ class SpellCheckService:
 
     def get_detailed_stats(self, text: str) -> Tuple[str, List[Mistake]]:
         matches = self._tool.check(text)
-        corrected_text = self._tool.correct(text)
+        # language-tool-python 4.0.0 переводить offset у позиції Python,
+        # а error_length залишає у кодових одиницях UTF-16 сервера Java.
+        boundaries = [0]
+        for char in text:
+            boundaries.append(boundaries[-1] + (2 if ord(char) > 0xFFFF else 1))
+        positions = {units: index for index, units in enumerate(boundaries)}
 
         mistakes: List[Mistake] = []
+        valid = []
 
         for match in matches:
+            start = match.offset
+            if not 0 <= start < len(text) or match.error_length <= 0:
+                continue
+            end = positions.get(boundaries[start] + match.error_length)
+            if end is None:
+                continue
+            match.error_length = end - start
+            valid.append(match)
             category = "Лексика"
             issue_type = getattr(match, 'rule_issue_type', '').lower()
             lt_category = getattr(match, 'category', '').lower()
@@ -43,7 +57,8 @@ class SpellCheckService:
                 )
             )
 
-        return corrected_text, mistakes
+        # Автокорекція використовує ту саму відповідь і ті самі межі.
+        return language_tool_python.utils.correct(text, valid), mistakes
 
 
 spell_service = SpellCheckService()

@@ -96,3 +96,43 @@ def test_mock_actions(client, action, options, fragment):
     assert fragment in data["processed_text"]
     if action == "translate":
         assert data["corrected_text"] == TEXT
+
+
+@pytest.mark.parametrize("size", [4999, 5000, 5001])
+def test_unicode_limit(client, size):
+    text = "ї" * (size - 1) + "🙂"
+    checked = client.post("check", json={"text": text})
+    assert checked.status_code == (200 if size <= 5000 else 400)
+    if size <= 5000:
+        assert checked.json()["char_count"] == size
+    result = client.post("analyze/file", files={"file": ("sample.txt", text.encode())}).json()
+    assert result["total_chars"] == size
+    assert result["original_text"] == text[:5000]
+    assert result["omitted_chars"] == max(0, size - 5000)
+
+
+def test_mixed_units_in_match(client, monkeypatch):
+    from language_tool_python.match import Match, four_byte_char_positions
+
+    from app.services.spellcheck_service import spell_service
+
+    text = "🙂 A🙂B!"
+    # Керована відповідь Java. Перше емодзі перед помилкою, друге всередині.
+    def check(source):
+        def match(offset, length):
+            return Match({
+                "rule": {"category": {"id": "SPELLING"}, "id": "TEST", "issueType": "misspelling"},
+                "offset": offset, "length": length, "message": "Тест", "sentence": source,
+                "context": {"text": source, "offset": offset, "length": length},
+                "replacements": [{"value": "ABC"}],
+            }, four_byte_char_positions(source))
+
+        actual = match(3, 4)
+        assert (actual.offset, actual.error_length) == (2, 4)
+        return [actual, match(0, 1), match(10, 1), match(2, 0)]
+
+    monkeypatch.setattr(spell_service._tool, "check", check)
+    data = client.post("check/fast", json={"text": text}).json()
+    mistake, = data["mistakes"]
+    assert (mistake["offset"], mistake["length"]) == (2, 3)
+    assert data["corrected_text"] == "🙂 ABC!"
