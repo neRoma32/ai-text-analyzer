@@ -22,7 +22,7 @@ function computeTextStats(text) {
   if (!text || !text.trim()) return null;
   const words = text.trim().split(/\s+/);
   const wordCount = words.length;
-  const charCount = text.length;
+  const charCount = Array.from(text).length;
   const sentences = text.split(/[.!?…]+/).filter(s => s.trim().length > 0);
   const sentenceCount = sentences.length;
   const avgSentenceLen = sentenceCount > 0 ? Math.round(wordCount / sentenceCount) : 0;
@@ -130,7 +130,7 @@ export const MistakesPanel = ({
             className="w-full justify-start"
             startIcon={isAssistantLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
             onClick={onDescribe}
-            disabled={localOnly || !hasText || inputText.length > 5000 || isAssistantLoading}
+            disabled={localOnly || !hasText || textStats?.charCount > 5000 || isAssistantLoading}
           >
             Короткий опис
           </Button>
@@ -140,7 +140,7 @@ export const MistakesPanel = ({
             className="w-full justify-start"
             startIcon={isAssistantLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Key className="w-4 h-4" />}
             onClick={onKeywords}
-            disabled={localOnly || !hasText || inputText.length > 5000 || isAssistantLoading}
+            disabled={localOnly || !hasText || textStats?.charCount > 5000 || isAssistantLoading}
           >
             Ключові слова
           </Button>
@@ -150,7 +150,7 @@ export const MistakesPanel = ({
             className="w-full bg-green-700 hover:bg-green-800 justify-start border-none"
             startIcon={<Sparkles className="w-4 h-4" />}
             onClick={onImprove}
-            disabled={localOnly || !hasText || inputText.length > 5000 || isAssistantLoading}
+            disabled={localOnly || !hasText || textStats?.charCount > 5000 || isAssistantLoading}
           >
             Покращити текст
           </Button>

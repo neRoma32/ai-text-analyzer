@@ -14,6 +14,7 @@ dist/
 /.local-artifacts/p06/
 /.local-artifacts/p07/
 /.local-artifacts/p08/
+/.local-artifacts/p09/
 /backend/.ai-usage/
 /.local-backups/
 /backend/temp_reports/

@@ -1,10 +1,10 @@
+from io import BytesIO
+
 from docx import Document
-import os
-import uuid
 
 
 class WordReportService:
-    def generate_docx(self, text: str, title: str = "AI Analysis Report") -> str:
+    def generate_docx(self, text: str, title: str = "AI Analysis Report") -> bytes:
         document = Document()
 
         # Заголовок
@@ -19,17 +19,9 @@ class WordReportService:
         # Основний текст
         document.add_paragraph(text)
 
-        # Тимчасова папка
-        temp_dir = "temp_reports"
-        os.makedirs(temp_dir, exist_ok=True)
-
-        filename = os.path.join(
-            temp_dir,
-            f"report_{uuid.uuid4()}.docx"
-        )
-
-        document.save(filename)
-        return filename
+        with BytesIO() as buffer:
+            document.save(buffer)
+            return buffer.getvalue()
 
 
 word_report_service = WordReportService()

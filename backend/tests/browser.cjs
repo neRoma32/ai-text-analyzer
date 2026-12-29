@@ -132,7 +132,8 @@ async function openFile(page, stable, name, text) {
   assert.equal(data.filename, name)
   assert.equal(data.original_text, text)
   if (name.endsWith('.docx')) {
-    await page.locator('.docx-render-container').getByText(text).waitFor()
+    const docx = page.locator('.docx-render-container')
+    for (const line of text.split('\n')) await docx.getByText(line, { exact: true }).first().waitFor()
   } else {
     await page.waitForFunction(() => {
       const canvas = document.querySelector('canvas')
@@ -278,10 +279,10 @@ async function lateResponses(page, stable) {
   await stable('reopen during upload', 'analyze/file', 'analyze/file')
   assert.equal(await editor.inputValue(), 'Український текст. Ґґ Єє Іі Її')
 
-  await post(page, 'check/fast', () => input.setInputFiles({
+  await post(page, 'analyze/file', () => input.setInputFiles({
     name: 'local.txt', mimeType: 'text/plain', buffer: Buffer.from(clean),
   }))
-  await stable('local TXT', 'check/fast')
+  await stable('local TXT', 'analyze/file')
   assert.equal(await editor.inputValue(), clean)
   assert.equal(await page.getByRole('button', { name: 'Документ', exact: true }).count(), 0)
 }
@@ -403,6 +404,80 @@ async function privateAndHistory(page, stable) {
   await page.setViewportSize({ width: 1600, height: 1000 })
 }
 
+async function importChecks(page, stable) {
+  const editor = editorField(page)
+  const choose = (name, text) => page.locator('#hidden-file-input').setInputFiles({
+    name, buffer: Buffer.from(text), mimeType: 'application/octet-stream',
+  })
+  async function shot(name) {
+    await page.mouse.move(0, 0)
+    await wait(400)
+    assert.ok(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth))
+    if (process.env.P09_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.P09_SCREENSHOT_DIR, name + '.png'),
+        animations: 'disabled', caret: 'hide' })
+    }
+  }
+  await choose('example.rtf', 'Example')
+  await page.getByText(/Формат не підтримується/).waitFor()
+  assert.equal(await editor.inputValue(), sample)
+  await shot('01-format-light')
+  await page.route(api + '/api/v1/document-limits', route => route.fulfill({
+    json: { file_bytes: 1024, analysis_chars: 5000 }, headers: { 'Access-Control-Allow-Origin': ui },
+  }), { times: 1 })
+  await choose('test.txt', 'a'.repeat(1025))
+  await page.getByText(/Файл завеликий/).waitFor()
+  await shot('02-limit-light')
+  await stable('format and size before upload')
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/analyze/file') && r.request().method() === 'POST'),
+    choose('Зразок.pdf', '%PDF-1.7\\nbroken'),
+  ])
+  assert.equal(response.status(), 400)
+  await page.getByText(/Файл пошкоджено/).waitFor()
+  assert.equal(await editor.inputValue(), sample)
+  await stable('damaged file keeps editor', 'analyze/file')
+  await post(page, 'analyze/file', () => choose('Зразок.TXT', sample))
+  assert.equal(await editor.inputValue(), sample)
+  await stable('retry after error', 'analyze/file')
+}
+
+async function partialCheck(page, stable) {
+  const input = page.locator('#hidden-file-input')
+  const editor = editorField(page)
+  const before = await storage(page)
+  await chooseMode(page, 'Локальний режим', true)
+  const long = 'Український текст для перевірки. '.repeat(175)
+  const data = await post(page, 'analyze/file', () => input.setInputFiles({
+    name: 'Документ.txt', buffer: Buffer.from(long), mimeType: 'text/plain',
+  }))
+  assert.equal(data.total_chars, long.length)
+  assert.equal(data.omitted_chars, long.length - 5000)
+  const warning = page.getByText('Документ оброблено частково')
+  await warning.waitFor()
+  assert.equal(await editor.inputValue(), long.slice(0, 5000))
+  assert.ok((await warning.locator('..').innerText()).includes(String(data.omitted_chars)))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await wait(500)
+  assert.ok(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth))
+  if (process.env.P09_SCREENSHOT_DIR) await page.screenshot({
+    path: path.join(process.env.P09_SCREENSHOT_DIR, '04-truncated-narrow.png'), animations: 'disabled',
+  })
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await wait(400)
+  await page.getByRole('button', { name: 'Очистити', exact: true }).first().click()
+  await warning.waitFor({ state: 'hidden' })
+  assert.equal(await editor.inputValue(), '')
+  await page.getByRole('button', { name: 'Скасувати', exact: true }).first().click()
+  await warning.waitFor()
+  assert.equal(await editor.inputValue(), long.slice(0, 5000))
+  await page.getByRole('button', { name: 'Очистити', exact: true }).first().click()
+  await warning.waitFor({ state: 'hidden' })
+  assert.deepEqual(await storage(page), before)
+  await chooseMode(page, 'Локальний режим')
+  await stable('private truncated import and clear', 'analyze/file')
+}
+
 async function localWithoutKeys(page, stable) {
   const editor = editorField(page)
   assert.equal(await modeButton(page).innerText(), 'Локальний режим')
@@ -411,21 +486,22 @@ async function localWithoutKeys(page, stable) {
   assert.ok(await page.getByRole('radio', { name: /^Демонстраційний/ }).isDisabled())
   await page.keyboard.press('Escape')
   const input = page.locator('#hidden-file-input')
-  const fast = await post(page, 'check/fast', () => input.setInputFiles({
+  const fast = await post(page, 'analyze/file', () => input.setInputFiles({
     name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from(sample),
   }))
   assert.equal(fast.components.spellcheck.source, 'local')
-  assert.ok(fast.mistakes.length >= 3)
+  assert.ok(fast.spellcheck.mistakes.length >= 3)
   const data = await post(page, 'check', () => checkButton(page).click())
   assert.equal(data.ai_analysis, null)
   assert.equal(data.components.analysis.source, 'unavailable')
   assert.ok(await page.getByRole('button', { name: 'Короткий опис', exact: true }).isDisabled())
   assert.ok(await page.getByRole('button', { name: 'Скоротити' }).isDisabled())
   await post(page, 'check', () => checkButton(page).click())
-  await stable('local TXT and repeated manual check', 'check/fast', 'check', 'check')
+  await stable('local TXT and repeated manual check', 'analyze/file', 'check', 'check')
   assert.equal(await page.getByTitle(sample, { exact: true }).count(), 1)
   assert.equal(await editor.inputValue(), sample)
   await page.getByTitle(sample, { exact: true }).getByText('LanguageTool · ШІ вимкнено').waitFor()
+  await importChecks(page, stable)
   await page.getByTitle('Змінити тему').click()
   await page.locator('html.dark').waitFor()
   await snapshot(page, '02-local-dark')
@@ -441,9 +517,14 @@ async function localWithoutKeys(page, stable) {
   const report = ['Звіт про перевірку тексту', 'Characters: ' + sample.length,
     'Words: ' + sample.split(' ').length, sample].join('\n')
   await openFile(page, stable, 'local.pdf', report)
+  await openFile(page, stable, 'local.docx', report)
+  if (process.env.P09_SCREENSHOT_DIR) await page.screenshot({
+    path: path.join(process.env.P09_SCREENSHOT_DIR, '03-import-dark.png'), animations: 'disabled',
+  })
   await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
   await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
   await page.getByRole('button', { name: 'Очистити', exact: true }).click()
+  await partialCheck(page, stable)
   await translator(page).click()
   await editor.fill(sample)
   await page.getByText('Переклад недоступний локально').waitFor()
@@ -614,6 +695,8 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => {
       if (message.type() !== 'error') return
+      if (local && message.location().url === api + '/api/v1/analyze/file' &&
+          message.text().includes('400 (Bad Request)')) return
       errors.push(message.text())
     })
     page.setDefaultTimeout(15000)

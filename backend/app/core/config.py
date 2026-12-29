@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -46,4 +47,16 @@ class Settings:
     USAGE_PATH = Path(__file__).resolve().parents[2] / ".ai-usage" / "attempts.sqlite3"
 
 
+@dataclass(frozen=True)
+class DocumentLimits:
+    file_bytes: int = limit("DOCUMENT_MAX_BYTES", 5 * 1024 * 1024)
+    docx_bytes: int = limit("DOCX_MAX_UNPACKED_BYTES", 25 * 1024 * 1024)
+    docx_entries: int = limit("DOCX_MAX_ENTRIES", 500)
+    pdf_pages: int = limit("PDF_MAX_PAGES", 100)
+    text_chars: int = limit("DOCUMENT_MAX_CHARS", 500_000)
+    timeout_seconds: int = limit("DOCUMENT_TIMEOUT_SECONDS", 15)
+
+
 settings = Settings()
+document_limits = DocumentLimits()
+ANALYSIS_CHARS = 5000

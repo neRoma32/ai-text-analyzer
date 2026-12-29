@@ -36,10 +36,7 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
 
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          setIsVisible(true);
-          observer.disconnect(); // Render once and stay rendered
-        }
+        setIsVisible(entry.isIntersecting);
       });
     }, {
       rootMargin: '250px', // start loading before it enters screen
@@ -82,7 +79,9 @@ const PdfPage = ({ pdfDoc, pageNum, zoom }) => {
         if (!canvas || !context) return;
 
         const viewport = page.getViewport({ scale: zoom });
-        const devicePixelRatio = window.devicePixelRatio || 1;
+        const devicePixelRatio = Math.min(window.devicePixelRatio || 1,
+          4096 / Math.max(viewport.width, viewport.height),
+          Math.sqrt(8_000_000 / (viewport.width * viewport.height)));
         
         canvas.width = viewport.width * devicePixelRatio;
         canvas.height = viewport.height * devicePixelRatio;
@@ -191,6 +190,7 @@ const DocxViewer = ({ file, zoom, onError }) => {
           ignoreWidth: true,
           ignoreHeight: true,
           renderAltChunks: false,
+          useBase64URL: true,
           experimental: true
         });
 
@@ -253,7 +253,7 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
       try {
         const data = await uploadedFile.file.arrayBuffer();
         if (!isCurrent) return;
-        loadingTask = pdfjsLib.getDocument({ data, verbosity: 0 });
+        loadingTask = pdfjsLib.getDocument({ data, verbosity: 0, maxImageSize: 16_000_000 });
         const pdf = await loadingTask.promise;
         if (isCurrent) setPdfDoc(pdf);
       } catch (err) {
@@ -417,7 +417,7 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
             </div>
             <h4 className="text-base font-bold text-text mb-2">Не вдалося відкрити документ</h4>
             <p className="text-sm text-textMuted mb-6">
-              Помилка попереднього перегляду файлу. Тим не менш, ви можете відредагувати та переглянути його plain text.
+              Перегляд оригіналу недоступний. Відкрийте вилучений текст для редагування.
             </p>
             <Button
               variant="accent"
@@ -426,7 +426,7 @@ export const DocumentViewer = ({ uploadedFile, viewMode, setViewMode, zoom, setZ
               startIcon={<Edit3 className="w-4 h-4" />}
               className="rounded-xl font-bold"
             >
-              Перейти в режим Тексту
+              Перейти до тексту
             </Button>
           </div>
         ) : (

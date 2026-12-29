@@ -8,6 +8,7 @@ async function post(path, text, options) {
 }
 
 export const api = {
+  documentLimits: async () => (await client.get('document-limits', { timeout: 4000 })).data,
   modes: async () => (await client.get('modes', { timeout: 4000 })).data,
   usage: async signal => (await client.get('usage', { signal, timeout: 4000 })).data,
   checkGrammar: (text, options) => post('check', text, options),

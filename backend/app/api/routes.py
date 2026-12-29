@@ -1,47 +1,31 @@
 import asyncio
-import logging
-import os
-import shutil
-import uuid
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Request, Response
 
+from app.core.config import ANALYSIS_CHARS
 from app.schemas.text import (
     Component,
     DetailedSpellCheckResponse,
     FastSpellCheckResponse,
     FileAnalysisResponse,
-    Mode,
     ModifyRequest,
-    ProcessingOptions,
     SpellCheckRequest,
     SpellCheckResult,
     TextRequest,
     TextResponse,
     TranslateRequest,
 )
+from app.services import document_upload
 from app.services.ai_service import MESSAGES, ai_service
-from app.services.file_reader_service import file_reader_service
 from app.services.report_service import report_service
 from app.services.spellcheck_service import spell_service
 from app.services.word_report_service import word_report_service
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
-
-
-def remove_file(path: str) -> None:
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
-    except OSError:
-        logger.error("Не вдалося видалити тимчасовий файл.")
 
 
 def check_length(text):
-    if len(text) > 5000:
+    if len(text) > ANALYSIS_CHARS:
         raise HTTPException(status_code=400, detail="Перевищено ліміт 5000 символів.")
 
 
@@ -180,7 +164,7 @@ async def rewrite_text(request: SpellCheckRequest, response: Response):
     return await transform(request, response, "rewrite")
 
 
-async def report(request, background_tasks, generate, extension, media_type):
+async def report(request, generate, extension, media_type):
     check_length(request.text)
     title = request.custom_title
     source = "local"
@@ -192,61 +176,63 @@ async def report(request, background_tasks, generate, extension, media_type):
         else:
             title = "Звіт про перевірку тексту"
     try:
-        path = generate(request.text, title or "Звіт про перевірку тексту")
+        content = generate(request.text, title or "Звіт про перевірку тексту")
     except Exception:
         raise HTTPException(500, "Не вдалося створити звіт.") from None
-    background_tasks.add_task(remove_file, path)
-    return FileResponse(
-        path=path, filename=f"AI_Report.{extension}", media_type=media_type,
-        headers={"X-Processing-Source": "local", "X-Title-Source": source},
+    return Response(
+        content=content, media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="AI_Report.{extension}"',
+            "Cache-Control": "no-store",
+            "X-Processing-Source": "local", "X-Title-Source": source,
+        },
     )
 
 
 @router.post("/report/pdf")
-async def get_pdf_report(request: TextRequest, background_tasks: BackgroundTasks):
-    return await report(request, background_tasks, report_service.generate_pdf, "pdf", "application/pdf")
+async def get_pdf_report(request: TextRequest):
+    return await report(request, report_service.generate_pdf, "pdf", "application/pdf")
 
 
 @router.post("/report/word")
-async def get_word_report(request: TextRequest, background_tasks: BackgroundTasks):
+async def get_word_report(request: TextRequest):
     return await report(
-        request, background_tasks, word_report_service.generate_docx, "docx",
+        request, word_report_service.generate_docx, "docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
 
 
-@router.post("/analyze/file", response_model=FileAnalysisResponse)
-async def analyze_file(
-    file: UploadFile = File(...), mode: Mode | None = Form(None), private: bool = Form(False)
-):
-    extension = os.path.splitext(file.filename or "")[1].lower()
-    if extension not in (".docx", ".pdf"):
-        raise HTTPException(400, "Підтримуються лише DOCX та PDF.")
+@router.get("/document-limits")
+def upload_limits(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"file_bytes": document_upload.document_limits.file_bytes, "analysis_chars": ANALYSIS_CHARS}
 
-    temp_path = os.path.join("temp_uploads", f"{uuid.uuid4()}{extension}")
-    try:
-        os.makedirs("temp_uploads", exist_ok=True)
-        with open(temp_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        reader = file_reader_service.read_docx if extension == ".docx" else file_reader_service.read_pdf
-        text = reader(temp_path)
-    except Exception:
-        raise HTTPException(400, "Не вдалося прочитати документ.") from None
-    finally:
-        remove_file(temp_path)
 
-    if not text.strip():
-        raise HTTPException(400, "Документ не містить тексту.")
+UPLOAD_SCHEMA = {
+    "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+        "type": "object", "required": ["file"], "properties": {
+            "file": {"type": "string", "format": "binary"},
+            "mode": {"type": "string", "enum": ["local", "mock", "cloud"]},
+            "private": {"type": "boolean", "default": False},
+        },
+    }}}},
+}
 
-    text = text[:5000]
+
+@router.post("/analyze/file", response_model=FileAnalysisResponse, openapi_extra=UPLOAD_SCHEMA)
+async def analyze_file(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    options, name, text, total = await document_upload.import_document(request)
     corrected, mistakes, spell = spelling(text)
-    ai = await ai_service.for_request(ProcessingOptions(mode=mode, private=private), automatic=True)
+    ai = await ai_service.for_request(options, automatic=True)
     summary, summary_info = await ai.run(ai.describe_text, text)
     style, style_info = await ai.run(ai.improve_style, text)
     return FileAnalysisResponse(
         **metadata(ai.mode, document=Component(source="local"), spellcheck=spell,
                    summary=summary_info, style=style_info),
-        filename=file.filename,
+        filename=name,
+        total_chars=total,
+        omitted_chars=total - len(text),
         original_text=text,
         char_count=len(text),
         word_count=len(text.split()),

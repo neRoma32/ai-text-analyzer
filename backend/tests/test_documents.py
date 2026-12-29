@@ -15,7 +15,7 @@ BODY = "Start: Ґґ Єє Іі Її\nEnd: Друга частина."
 
 @pytest.fixture(autouse=True)
 def workdir(monkeypatch):
-    # Сервіси створюють temp_reports/ і temp_uploads/ відносно робочого каталогу.
+    # Перевірки не повинні торкатися наявних звітів.
     with TemporaryDirectory() as folder, monkeypatch.context() as patch:
         patch.chdir(folder)
         yield
@@ -136,7 +136,7 @@ def test_import(client, filename, make_file, text):
 
 @pytest.mark.parametrize("name,content", [
     ("empty.docx", make_docx("")),
-    ("unsupported.txt", b"test"),
+    ("unsupported.rtf", b"test"),
 ])
 def test_rejected_file(client, name, content):
     response = client.post("analyze/file", files={"file": (name, content)})

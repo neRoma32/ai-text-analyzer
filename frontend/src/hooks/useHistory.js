@@ -39,7 +39,7 @@ export const useHistory = (mode = 'analyze') => {
     };
     setHistory(prev => {
       if (prev.key !== historyKey) return prev;
-      const fields = ['inputText', 'outputText', 'actionLabel', 'processingMode', 'outputLang',
+      const fields = ['importInfo', 'inputText', 'outputText', 'actionLabel', 'processingMode', 'outputLang',
         'assistantResult', 'aiAnalysis', 'components', 'title', 'originalText', 'mistakes'];
       if (prev.items.some(entry => fields.every(
         key => JSON.stringify(entry[key]) === JSON.stringify(item[key])

@@ -6,6 +6,7 @@ import { Button } from '../ui/Button';
 import { ResultActionsPanel } from './ResultActionsPanel';
 
 export const ResultArea = ({ processing, result, onTranslate, text, setText, stats, isLoading, outputLang, setOutputLang, selectedMode, onAction }) => {
+  const overLimit = Array.from(text).length > 5000;
   const textFieldRef = useRef(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -93,20 +94,22 @@ export const ResultArea = ({ processing, result, onTranslate, text, setText, sta
 
       <ResultActionsPanel 
         isLoading={isLoading}
-        disabled={processing.mode === 'local' || !text || text.length > 5000}
+        disabled={processing.mode === 'local' || !text || overLimit}
         onAction={onAction}
       />
 
       {/* Footer controls */}
       <div className="flex flex-col xl:flex-row xl:flex-wrap justify-between items-start sm:items-center gap-3 mt-4">
-        <span className="text-xs font-medium text-textMuted">{stats}</span>
+        <span className="text-xs font-medium text-textMuted">{stats}
+          {overLimit && ' · Для експорту скоротіть текст до 5000 символів.'}
+        </span>
         
         <div className="flex flex-wrap items-center gap-2">
           <Button 
             variant="outline" 
             size="sm" 
             onClick={() => downloadFile('pdf')} 
-            disabled={isDownloading || !text} 
+            disabled={isDownloading || !text || overLimit}
             startIcon={<FileText className="w-4 h-4 text-red-500" />}
           >
             PDF
@@ -115,7 +118,7 @@ export const ResultArea = ({ processing, result, onTranslate, text, setText, sta
             variant="outline" 
             size="sm" 
             onClick={() => downloadFile('word')} 
-            disabled={isDownloading || !text} 
+            disabled={isDownloading || !text || overLimit}
             startIcon={<FileText className="w-4 h-4 text-blue-500" />}
           >
             Word

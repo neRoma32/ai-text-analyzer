@@ -1,4 +1,3 @@
-import uuid
 from pathlib import Path
 
 from fpdf import FPDF
@@ -7,7 +6,7 @@ FONT_DIR = Path(__file__).resolve().parents[1] / "fonts" / "NotoSans"
 
 
 class ReportService:
-    def generate_pdf(self, text: str, title: str = "AI Analysis Report") -> str:
+    def generate_pdf(self, text: str, title: str = "AI Analysis Report") -> bytes:
         pdf = FPDF()
         pdf.set_margins(18, 18, 18)
         pdf.set_auto_page_break(auto=True, margin=18)
@@ -26,11 +25,7 @@ class ReportService:
         pdf.set_font("NotoSans", size=11)
         pdf.multi_cell(0, 6.5, text, align="L")
 
-        temp_dir = Path("temp_reports")
-        temp_dir.mkdir(exist_ok=True)
-        filename = temp_dir / f"report_{uuid.uuid4()}.pdf"
-        pdf.output(filename)
-        return str(filename)
+        return bytes(pdf.output())
 
 
 report_service = ReportService()

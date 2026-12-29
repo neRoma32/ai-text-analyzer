@@ -106,11 +106,13 @@ class ModifyRequest(SpellCheckRequest):
 
 
 class TextRequest(SpellCheckRequest):
-    custom_title: Optional[str] = Field(None, description="Власний заголовок. Без хмарної генерації.")
+    custom_title: Optional[str] = Field(None, max_length=5000, description="Власний заголовок. Без хмарної генерації.")
 
 
 class FileAnalysisResponse(ProcessingResponse):
     filename: str
+    total_chars: int
+    omitted_chars: int
     original_text: str
     char_count: int
     word_count: int

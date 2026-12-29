@@ -39,10 +39,12 @@ export const useTextAnalyzer = () => {
   const [ignoredMistakes, setIgnoredMistakes] = useState([]);
   const { history, addHistoryItem, deleteHistoryItem, clearHistory } = useHistory(selectedMode);
 
+  const [importInfo, setImportInfo] = useState(null);
   const [uploadedFile, setUploadedFile] = useState(null);
   const [viewMode, setViewMode] = useState('text');
   const [zoom, setZoom] = useState(1.0);
-  const [lastInputText, setLastInputText] = useState(null);
+  const [previous, setPrevious] = useState(null);
+  const lastInputText = previous?.text ?? null;
 
   const mistakes = ignoredMistakes.length === 0 ? foundMistakes : foundMistakes.filter(m => {
     const word = inputText.substring(m.offset, m.offset + m.length);
@@ -84,7 +86,10 @@ export const useTextAnalyzer = () => {
     setInput({ text, processed });
     setMistakes([]);
     setSpelling(null);
-    if (!text.trim()) setIgnoredMistakes([]);
+    if (!text.trim()) {
+      setIgnoredMistakes([]);
+      if (!uploadedFile) setImportInfo(null);
+    }
     setResult({});
   };
 
@@ -120,10 +125,11 @@ export const useTextAnalyzer = () => {
 
   const getStats = text => {
     const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-    return `Слів: ${words} | Символів: ${text.length}`;
+    return `Слів: ${words} | Символів: ${Array.from(text).length}`;
   };
 
   const closeDocument = () => {
+    setImportInfo(null);
     setUploadedFile(null);
     setViewMode('text');
     setZoom(1.0);
@@ -131,7 +137,7 @@ export const useTextAnalyzer = () => {
   };
 
   const handleClear = () => {
-    setLastInputText(inputText);
+    setPrevious({ text: inputText, importInfo });
     setInputText('');
     closeDocument();
   };
@@ -139,13 +145,15 @@ export const useTextAnalyzer = () => {
   const handleUndo = () => {
     if (lastInputText !== null) {
       setInputText(lastInputText);
-      setLastInputText(inputText);
+      setImportInfo(previous.importInfo);
+      setPrevious({ text: inputText, importInfo });
     }
   };
 
   const loadFromHistory = item => {
     closeDocument();
-    setLastInputText(item.originalText ?? null);
+    setImportInfo(item.importInfo ?? null);
+    setPrevious(item.originalText == null ? null : { text: item.originalText, importInfo: item.importInfo ?? null });
     const mode = item.mode || selectedMode;
     changeMode(mode);
     if (item.outputLang) changeLanguage(item.outputLang);
@@ -156,8 +164,8 @@ export const useTextAnalyzer = () => {
   };
 
   const save = useCallback(item => {
-    if (!processing.private) addHistoryItem(item);
-  }, [addHistoryItem, processing.private]);
+    if (!processing.private) addHistoryItem({ ...item, importInfo: importInfo ?? undefined });
+  }, [addHistoryItem, processing.private, importInfo]);
 
   const translate = useCallback(async (text, options, version) => {
     setIsLoading(true);
@@ -172,7 +180,7 @@ export const useTextAnalyzer = () => {
         outputText: data.processed_text, outputLang, actionLabel: 'Переклад',
       };
       if (finalInput !== text) {
-        setLastInputText(text);
+        setPrevious({ text, importInfo });
         setInput({ text: finalInput, processed: true });
         next.originalText = text;
       }
@@ -185,10 +193,10 @@ export const useTextAnalyzer = () => {
     } finally {
       if (version === revision.current) setIsLoading(false);
     }
-  }, [outputLang, save]);
+  }, [outputLang, save, importInfo]);
 
   const handleMainAction = async () => {
-    if (!inputText.trim() || inputText.length > 5000) return;
+    if (!inputText.trim() || Array.from(inputText).length > 5000) return;
     const options = authorize(processing, selectedMode === 'translate' ? 'Переклад з автокорекцією' : checkDetails);
     if (!options) return;
     invalidateRequests();
@@ -219,7 +227,7 @@ export const useTextAnalyzer = () => {
   };
 
   const handleAssistant = async (action, type, actionLabel) => {
-    if (!inputText.trim() || inputText.length > 5000) return;
+    if (!inputText.trim() || Array.from(inputText).length > 5000) return;
     const options = authorize(processing, actionLabel);
     if (!options) return;
     const version = revision.current;
@@ -253,7 +261,7 @@ export const useTextAnalyzer = () => {
   const transform = async (action, actionLabel, improve = false) => {
     const editInput = selectedMode === 'analyze';
     const text = editInput ? inputText : outputText;
-    if (!text.trim() || text.length > 5000) return;
+    if (!text.trim() || Array.from(text).length > 5000) return;
     const options = authorize(processing, improve ? checkDetails : actionLabel);
     if (!options) return;
     invalidateRequests();
@@ -278,7 +286,7 @@ export const useTextAnalyzer = () => {
         outputLang: editInput ? undefined : outputLang,
       };
       if (editInput) {
-        setLastInputText(inputText);
+        setPrevious({ text: inputText, importInfo });
         setInputText(value);
         if (data.status === 'partial') {
           setError(Object.values(data.components).find(part => part.message)?.message);
@@ -295,7 +303,7 @@ export const useTextAnalyzer = () => {
 
   useEffect(() => {
     const { text, processed } = input;
-    if (selectedMode !== 'analyze' || processed || !text.trim() || text.length > 5000) return;
+    if (selectedMode !== 'analyze' || processed || !text.trim() || Array.from(text).length > 5000) return;
     const version = revision.current;
     const timer = setTimeout(async () => {
       if (version !== revision.current) return;
@@ -316,7 +324,7 @@ export const useTextAnalyzer = () => {
   useEffect(() => {
     const { text, processed } = input;
     if (processing.mode !== 'mock' || selectedMode !== 'translate' ||
-      processed || !text.trim() || text.length > 5000) return;
+      processed || !text.trim() || Array.from(text).length > 5000) return;
     const version = revision.current;
     const timer = setTimeout(() => {
       if (version === revision.current) translate(text, processing, version);
@@ -325,25 +333,33 @@ export const useTextAnalyzer = () => {
   }, [input, processing, selectedMode, translate]);
 
   const handleFileUploadAction = async file => {
-    setInputText('');
-    closeDocument();
-    changeMode('analyze');
-    setLastInputText(null);
+    invalidateRequests();
     const version = revision.current;
+    const type = file.name.match(/\.(txt|docx|pdf)$/i)?.[1].toLowerCase();
+    if (!type || !file.size) {
+      setError(!type ? 'Формат не підтримується. Виберіть TXT, DOCX або PDF.'
+        : 'Файл порожній. Виберіть документ із текстом.');
+      return;
+    }
     setIsLoading(true);
     try {
-      if (file.name.toLowerCase().endsWith('.txt')) {
-        const text = await file.text();
-        if (version === revision.current) setInputText(text);
+      const limits = await api.documentLimits();
+      if (version !== revision.current) return;
+      if (file.size > limits.file_bytes) {
+        setError(`Файл завеликий. Виберіть файл до ${limits.file_bytes.toLocaleString('uk-UA')} байтів.`);
         return;
       }
-      const fileType = file.name.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf';
-      setUploadedFile({ id: version, name: file.name, type: fileType, file });
-      setViewMode(window.innerWidth < 768 ? 'text' : 'document');
       const data = await api.analyzeFile(file, processing);
       if (version !== revision.current) return;
-      if (data.original_text.length >= 5000) {
-        setError('Для перевірки взято перші 5000 символів документа.');
+      closeDocument();
+      changeMode('analyze');
+      setPrevious(null);
+      if (type !== 'txt') {
+        setUploadedFile({ id: version, name: data.filename, type, file });
+        setViewMode(window.innerWidth < 768 ? 'text' : 'document');
+      }
+      if (data.omitted_chars > 0) {
+        setImportInfo({ total: data.total_chars, included: data.char_count, omitted: data.omitted_chars });
       }
       setInput({ text: normalize(data.original_text), processed: true });
       setMistakes(data.spellcheck.mistakes);
@@ -352,18 +368,17 @@ export const useTextAnalyzer = () => {
         processingMode: data.mode, components: data.components,
         outputText: data.spellcheck.style_improved, summary: data.summary,
       });
-    } catch {
+    } catch (err) {
       if (version !== revision.current) return;
-      closeDocument();
-      setInputText(inputText);
-      setError('Не вдалося відкрити файл. Перевірте формат і наявність тексту.');
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Не вдалося відкрити файл. Перевірте з’єднання із сервером.');
     } finally {
       if (version === revision.current) setIsLoading(false);
     }
   };
 
   const applyCorrection = (mistake, suggestion) => {
-    setLastInputText(inputText);
+    setPrevious({ text: inputText, importInfo });
     const { offset, length } = mistake;
     const newText = inputText.substring(0, offset) + suggestion + inputText.substring(offset + length);
     setInputText(newText);
@@ -403,7 +418,7 @@ export const useTextAnalyzer = () => {
     handleAssistantKeywords: () => handleAssistant(api.getKeywords, 'keywords', 'Ключові слова'),
     handleAssistantImprove: () => transform(api.checkGrammar, 'Покращення', true),
     history, deleteHistoryItem, clearHistory, loadFromHistory,
-    uploadedFile, viewMode, setViewMode, zoom, setZoom,
+    uploadedFile, importInfo, viewMode, setViewMode, zoom, setZoom,
     lastInputText, handleUndo, handleEditorAction: transform, handleResultAction: transform,
   };
 };

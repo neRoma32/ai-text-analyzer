@@ -18,7 +18,7 @@ export const EditorArea = ({
   applyCorrection, 
   dismissMistake,
   // Document Viewer Props
-  uploadedFile,
+  uploadedFile, importInfo,
   viewMode,
   setViewMode,
   zoom,
@@ -29,6 +29,7 @@ export const EditorArea = ({
   onUndo,
   canUndo
 }) => {
+  const overLimit = Array.from(text).length > 5000;
   const textFieldRef = useRef(null);
   const backdropRef = useRef(null);
   const closeTimer = useRef(null);
@@ -111,15 +112,7 @@ export const EditorArea = ({
     e.target.value = null;
   };
 
-  const processFile = (file) => {
-    if (/\.(txt|docx|pdf)$/i.test(file.name)) {
-      if (onFileUploadAction) {
-        onFileUploadAction(file);
-      }
-    } else {
-      alert('Непідтримуваний формат файлу. Використовуйте .txt, .docx або .pdf');
-    }
-  };
+  const processFile = file => onFileUploadAction(file);
 
   // Drag and Drop Handlers
   const handleDragOver = (e) => {
@@ -280,6 +273,14 @@ export const EditorArea = ({
         </div>
       )}
 
+      {importInfo && <div role="status" className="mb-3 rounded-xl bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100 px-4 py-3 text-sm">
+        <strong className="block">Документ оброблено частково</strong>
+        Вилучено символів — {importInfo.total.toLocaleString('uk-UA')}. До редактора й на перевірку передано перші {importInfo.included.toLocaleString('uk-UA')}.
+        {' '}Поза лімітом аналізу залишилося {importInfo.omitted.toLocaleString('uk-UA')}.
+        {' '}PDF і Word міститимуть лише поточний текст редактора.
+        {uploadedFile && ' Вкладка «Документ» показує оригінал.'}
+      </div>}
+
       {/* Main Viewport */}
       <div className="flex-grow flex flex-col min-h-[300px]">
         {uploadedFile ? (
@@ -368,7 +369,7 @@ export const EditorArea = ({
       {selectedMode === 'analyze' && (
         <ResultActionsPanel 
           isLoading={isLoading}
-          disabled={processing.mode === 'local' || !text || text.length > 5000 || (uploadedFile && viewMode === 'document')}
+          disabled={processing.mode === 'local' || !text || overLimit || (uploadedFile && viewMode === 'document')}
           onAction={onAction}
         />
       )}
@@ -376,10 +377,10 @@ export const EditorArea = ({
       {/* Footer controls */}
       <div className="flex flex-col xl:flex-row xl:flex-wrap justify-between items-start sm:items-center gap-3 mt-4">
         <div className="flex items-center gap-2">
-          <span className={`text-xs font-medium ${text.length > 5000 ? 'text-red-500 font-bold animate-pulse' : 'text-textMuted'}`}>
+          <span className={`text-xs font-medium ${overLimit ? 'text-red-500 font-bold animate-pulse' : 'text-textMuted'}`}>
             {stats} / 5000
           </span>
-          {text.length > 5000 && (
+          {overLimit && (
             <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded font-semibold">
               Перевищено ліміт!
             </span>
@@ -406,7 +407,7 @@ export const EditorArea = ({
                 variant="outline" 
                 size="sm" 
                 onClick={() => downloadFile('pdf')} 
-                disabled={isDownloading || !text} 
+                disabled={isDownloading || isLoading || !text || overLimit}
                 startIcon={isDownloading === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <FileText className="w-4 h-4 text-red-500" />}
               >
                 PDF
@@ -415,7 +416,7 @@ export const EditorArea = ({
                 variant="outline" 
                 size="sm" 
                 onClick={() => downloadFile('word')} 
-                disabled={isDownloading || !text} 
+                disabled={isDownloading || isLoading || !text || overLimit}
                 startIcon={isDownloading === 'word' ? <Loader2 className="w-4 h-4 animate-spin text-blue-500" /> : <FileText className="w-4 h-4 text-blue-500" />}
               >
                 Word
@@ -433,7 +434,7 @@ export const EditorArea = ({
               Скасувати
             </Button>
           )}
-          <Button variant="danger" size="sm" onClick={onClear} disabled={!text && !uploadedFile}>Очистити</Button>
+          <Button variant="danger" size="sm" onClick={onClear} disabled={!text && !uploadedFile && !isLoading}>Очистити</Button>
         </div>
       </div>
     </div>

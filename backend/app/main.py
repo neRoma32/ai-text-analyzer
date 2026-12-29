@@ -21,7 +21,7 @@ app = FastAPI(title=settings.PROJECT_NAME, lifespan=lifespan)
 
 # Попередження бібліотек про заголовки PDF і відсутні гліфи містять фрагменти файлів.
 # Застосунок повідомляє про помилки читання та запису окремо, без цих даних.
-for name in ("pypdf", "fpdf", "google_genai", "google.genai"):
+for name in ("pypdf", "fpdf", "python_multipart", "google_genai", "google.genai"):
     logging.getLogger(name).setLevel(logging.CRITICAL)
 
 app.add_middleware(

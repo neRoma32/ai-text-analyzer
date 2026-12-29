@@ -65,7 +65,7 @@ function MainAnalyzerApp() {
     deleteHistoryItem,
     clearHistory,
     loadFromHistory,
-    uploadedFile,
+    uploadedFile, importInfo,
     viewMode,
     setViewMode,
     zoom,
@@ -97,7 +97,7 @@ function MainAnalyzerApp() {
             <Sidebar 
               processing={processing}
               isLoading={busy}
-              disabled={!inputText || inputText.length > 5000}
+              disabled={!inputText || Array.from(inputText).length > 5000}
               selectedMode={selectedMode}
               setSelectedMode={setSelectedMode}
               onMainAction={handleMainAction}
@@ -132,6 +132,7 @@ function MainAnalyzerApp() {
                 applyCorrection={applyCorrection}
                 dismissMistake={dismissMistake}
                 uploadedFile={uploadedFile}
+                importInfo={importInfo}
                 viewMode={viewMode}
                 setViewMode={setViewMode}
                 zoom={zoom}
