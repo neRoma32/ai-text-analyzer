@@ -1,16 +1,13 @@
-# React + Vite
+# AI Text Analyzer · Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Виконайте [встановлення і запуск Backend](../README.md#передумови). Для локальної перевірки потрібен сервер на `127.0.0.1:8000`. У другій вкладці PowerShell з кореня клону виконайте
 
-Currently, two official plugins are available:
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Відкрийте [редактор](http://127.0.0.1:5173). Для повторного запуску зі встановленими залежностями пропустіть `npm.cmd ci`. Ця команда заново створює `node_modules` за lock-файлом. Для зупинки натисніть Ctrl+C.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+У каталозі `frontend` доступні `npm.cmd run lint` та `npm.cmd run build`. Збірка потрапляє в ігнорований каталог `dist`. [Сценарії перевірки](../docs/TESTING.md) використовують вигадані тексти й не потребують хмарного ключа.

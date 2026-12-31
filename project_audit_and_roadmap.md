@@ -8,8 +8,8 @@
 
 ### 📊 Архітектура та структура проєкту
 Проєкт побудовано за архітектурним патерном розділення клієнта та сервера (Client-Server Split):
-*   **Backend**: реалізовано на вебфреймворку FastAPI (Python). Код структурований: маршрути описуються в роутері ([routes.py](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/backend/app/api/routes.py)), схеми даних та валідація — через Pydantic-моделі ([text.py](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/backend/app/schemas/text.py)), а бізнес-логіка винесена у сервіси (папка [services](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/backend/app/services)). Це полегшує тестування та написання модульних тестів.
-*   **Frontend**: SPA-додаток на базі React 19 та інструменту збірки Vite. Для стилізації застосовується TailwindCSS v3. Логіка взаємодії з API, обробка завантаження файлів, підсвічування помилок та збереження історії реалізовані у кастомному React-гачку ([useTextAnalyzer.js](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/frontend/src/hooks/useTextAnalyzer.js)).
+*   **Backend**: реалізовано на вебфреймворку FastAPI (Python). Код структурований: маршрути описуються в роутері ([routes.py](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/backend/app/api/routes.py)), схеми даних та валідація — через Pydantic-моделі ([text.py](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/backend/app/schemas/text.py)), а бізнес-логіка винесена у сервіси (папка [services](https://github.com/neRoma32/ai-text-analyzer/tree/v1.0.0/backend/app/services)). Це полегшує тестування та написання модульних тестів.
+*   **Frontend**: SPA-додаток на базі React 19 та інструменту збірки Vite. Для стилізації застосовується TailwindCSS v3. Логіка взаємодії з API, обробка завантаження файлів, підсвічування помилок та збереження історії реалізовані у кастомному React-гачку ([useTextAnalyzer.js](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/frontend/src/hooks/useTextAnalyzer.js)).
 
 ### 🛠 Кодова база та технології
 *   **Сильні сторони**:
@@ -24,7 +24,7 @@
 ### 🎨 UI/UX та дизайн
 *   **Сильні сторони**: Сучасний преміальний інтерфейс із темною/світлою темами, можливістю вибору акцентних кольорів. Responsive layout (адаптивний дизайн) із прихованою бічною панеллю для мобільних пристроїв.
 *   **Слабкі сторони**: 
-    *   Попередній перегляд документів ([DocumentViewer.jsx](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/frontend/src/components/editor/DocumentViewer.jsx)) є повністю статичним (read-only). Для внесення будь-яких правок користувачу доводиться переходити в режим звичайного тексту, де зникає вся розмітка документа.
+    *   Попередній перегляд документів ([DocumentViewer.jsx](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/frontend/src/components/editor/DocumentViewer.jsx)) є повністю статичним (read-only). Для внесення будь-яких правок користувачу доводиться переходити в режим звичайного тексту, де зникає вся розмітка документа.
     *   Метод підсвічування помилок у текстовому полі реалізовано шляхом накладання прозорої `textarea` поверх абсолютного блоку `div` з підсвіченим текстом. Цей метод може викликати візуальні баги та зсуви (desync) при масштабуванні сторінки, швидкому прокручуванні або використанні специфічних шрифтів.
 
 ### 🔄 Поточний розподіл функцій (ШІ vs Локальні алгоритми)
@@ -60,7 +60,7 @@ graph TD
 > [!WARNING]
 > Ці архітектурні та програмні баги необхідно виправити найближчим часом.
 
-### 1. ❌ Смертельна помилка кирилиці в PDF ([report_service.py:L14-28](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/backend/app/services/report_service.py#L14-28))
+### 1. ❌ Смертельна помилка кирилиці в PDF ([report_service.py:L14-28](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/backend/app/services/report_service.py#L14-L28))
 Для формування PDF-звіту використовується такий код:
 ```python
 safe_text = text.encode('latin-1', 'replace').decode('latin-1')
@@ -74,17 +74,17 @@ safe_text = text.encode('latin-1', 'replace').decode('latin-1')
     pdf.set_font("Roboto", size=12)
     ```
 
-### 2. ❌ Залежність від встановленої Java на хості ([spellcheck_service.py:L9](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/backend/app/services/spellcheck_service.py#L9))
+### 2. ❌ Залежність від встановленої Java на хості ([spellcheck_service.py:L9](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/backend/app/services/spellcheck_service.py#L9))
 Клас `language_tool_python.LanguageTool('uk-UA')` автоматично завантажує Java-архів LanguageTool та запускає його у фоновому процесі на комп'ютері.
 *   **Проблема**: Якщо на комп'ютері користувача або на сервері розгортання немає встановленого Java Runtime Environment (JRE), бекенд вилетить із критичною помилкою. Також локальний Java-сервер споживає велику кількість ОЗП (500 МБ+), що збільшує вимоги до хостингу.
 *   **Рішення**: Для локальної розробки встановити JRE та додати перевірку наявності Java при старті сервера. Для продакшн-середовища налаштувати Docker-контейнер із базовим образом, що містить OpenJDK, або перемкнутися на використання хмарного інстансу LanguageTool через HTTP API.
 
-### 3. ❌ Mock-авторизація та вразливість даних ([AuthContext.jsx:L40-94](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/frontend/src/context/AuthContext.jsx#L40-94))
+### 3. ❌ Mock-авторизація та вразливість даних ([AuthContext.jsx:L40-94](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/frontend/src/context/AuthContext.jsx#L40-L94))
 Авторизація та реєстрація користувачів імітуються на фронтенді. Список зареєстрованих акаунтів лежить у незашифрованому вигляді в `localStorage`.
 *   **Проблема**: Будь-яка вразливість (наприклад, XSS) дозволяє зловмисникам зчитати весь список паролів користувачів. Окрім того, користувач не може зайти у свій кабінет з іншого пристрою.
 *   **Рішення**: Створити повноцінний API авторизації на FastAPI з використанням бібліотек `passlib` (для безпечного хешування паролів алгоритмом `bcrypt`) та `PyJWT` (для випуску токенів доступу). Токени слід зберігати в безпечних `HttpOnly` куках.
 
-### 4. ❌ Засмічення файлової системи тимчасовими звітами ([routes.py:L211-242](file:///c:/Users/roman/Desktop/kursova/Text_Analizer1/backend/app/api/routes.py#L211-242))
+### 4. ❌ Засмічення файлової системи тимчасовими звітами ([routes.py:L211-242](https://github.com/neRoma32/ai-text-analyzer/blob/v1.0.0/backend/app/api/routes.py#L211-L242))
 Для видалення згенерованих PDF/Word звітів використовується FastAPI `BackgroundTasks`, який видаляє файл після його завантаження клієнтом.
 *   **Проблема**: Якщо клієнт перерве з'єднання під час завантаження або бекенд раптово перезавантажиться під час виконання завдання, файл назавжди залишиться у папці `temp_reports`. З часом це призведе до повного заповнення дискового простору.
 *   **Рішення**: Використовувати вбудовану бібліотеку Python `tempfile` для роботи з тимчасовими файлами або налаштувати фоновий планувальник (наприклад, `APScheduler`), який раз на годину видаляє всі файли в `temp_reports`, створені більше години тому.

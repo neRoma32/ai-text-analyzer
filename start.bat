@@ -1,5 +1,4 @@
 @echo off
-cd Text_Analizer1
-git pull
-call venv\Scripts\activate
-code .
+echo This legacy shortcut is retired. No services were started.
+echo Follow the Windows PowerShell instructions in README.md at the repository root.
+exit /b 0

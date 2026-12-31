@@ -1,34 +1,21 @@
-import os
 import re
 import sys
+from pathlib import Path
 
 try:
     import docx
     from docx.shared import Inches, Pt, RGBColor
     from docx.enum.text import WD_ALIGN_PARAGRAPH
 except ImportError:
-    print("Error: python-docx is required. Please install it using: pip install python-docx")
+    print("Install backend/requirements-lock.txt in a clean virtual environment first.")
     sys.exit(1)
 
-# Paths
-ART_DIR = r"C:\Users\roman\.gemini\antigravity-ide\brain\bdb44b95-3bd3-4d7b-a39a-7bd8a58140a6"
-MD_PATH = os.path.join(ART_DIR, "project_audit_and_roadmap.md")
-CWD = r"c:\Users\roman\Desktop\kursova\Text_Analizer1"
+ROOT = Path(__file__).resolve().parent
+MD_PATH = ROOT / "project_audit_and_roadmap.md"
+OUTPUT_DIR = ROOT / ".local-artifacts" / "audit"
+HTML_PATH = OUTPUT_DIR / MD_PATH.with_suffix(".html").name
+DOCX_PATH = OUTPUT_DIR / MD_PATH.with_suffix(".docx").name
 
-MD_WORK_PATH = os.path.join(CWD, "project_audit_and_roadmap.md")
-HTML_PATH = os.path.join(CWD, "project_audit_and_roadmap.html")
-DOCX_PATH = os.path.join(CWD, "project_audit_and_roadmap.docx")
-
-def copy_md_file():
-    if not os.path.exists(MD_PATH):
-        print(f"Error: Source MD file not found at {MD_PATH}")
-        sys.exit(1)
-    with open(MD_PATH, "r", encoding="utf-8") as f:
-        content = f.read()
-    with open(MD_WORK_PATH, "w", encoding="utf-8") as f:
-        f.write(content)
-    print(f"Copied markdown to {MD_WORK_PATH}")
-    return content
 
 def parse_markdown_to_html(md_text):
     # Prepare HTML converter
@@ -50,7 +37,7 @@ def parse_markdown_to_html(md_text):
         text = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', text)
         # Italic
         text = re.sub(r'\*(.*?)\*', r'<em>\1</em>', text)
-        text = re.sub(r'_(.*?)_', r'<em>\1</em>', text)
+        text = re.sub(r'(?<!\w)_(.+?)_(?!\w)', r'<em>\1</em>', text)
         # Inline code
         text = re.sub(r'`(.*?)`', r'<code>\1</code>', text)
         # File/normal links
@@ -518,7 +505,7 @@ def build_html_report(md_text):
 """
     with open(HTML_PATH, "w", encoding="utf-8") as f:
         f.write(html_template)
-    print(f"Generated HTML report at {HTML_PATH}")
+    print(f"Generated HTML report at {HTML_PATH.relative_to(ROOT)}")
 
 def build_docx_report(md_text):
     doc = docx.Document()
@@ -693,10 +680,11 @@ def build_docx_report(md_text):
         add_formatted_run(p, stripped)
         
     doc.save(DOCX_PATH)
-    print(f"Generated DOCX report at {DOCX_PATH}")
+    print(f"Generated DOCX report at {DOCX_PATH.relative_to(ROOT)}")
 
 if __name__ == "__main__":
-    md_content = copy_md_file()
+    md_content = MD_PATH.read_text(encoding="utf-8")
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     build_html_report(md_content)
     build_docx_report(md_content)
     print("All conversion operations completed successfully!")

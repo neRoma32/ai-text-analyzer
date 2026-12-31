@@ -11,11 +11,7 @@ node_modules/
 dist/
 
 # Temporary documents
-/.local-artifacts/p06/
-/.local-artifacts/p07/
-/.local-artifacts/p08/
-/.local-artifacts/p09/
-/.local-artifacts/p11/
+/.local-artifacts/
 /backend/.ai-usage/
 /.local-backups/
 /backend/temp_reports/
@@ -23,8 +19,13 @@ dist/
 
 # Local configuration and logs
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.sample
 *.log
 logs/
-/.vscode/settings.json
+
+# Keep existing tracked project metadata. Ignore new local IDE state.
+.idea/
+.vscode/*
+!.vscode/extensions.json
