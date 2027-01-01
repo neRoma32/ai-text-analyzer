@@ -57,6 +57,8 @@ def run(local):
 
 if __name__ == "__main__":
     local = sys.argv[1:] == ["--local"]
-    cache = nullcontext() if os.getenv("P18_NO_JAVA") == "1" else cached_languagetool()
-    with mock_mode(local=local), cache, patch.dict(os.environ, LANGUAGETOOL_ENABLED="true"):
+    disabled = os.getenv("P19_ENGINE") == "disabled"
+    cache = nullcontext() if disabled or os.getenv("P18_NO_JAVA") == "1" else cached_languagetool()
+    enabled = "false" if disabled else "true"
+    with mock_mode(local=local), cache, patch.dict(os.environ, LANGUAGETOOL_ENABLED=enabled):
         run(local)

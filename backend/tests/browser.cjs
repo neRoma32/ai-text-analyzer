@@ -309,7 +309,7 @@ async function transformedHistory(page, stable) {
   assert.equal(await oldResult.count(), 0)
 }
 
-const modeButton = page => page.locator('main button[aria-haspopup="dialog"]')
+const modeButton = page => page.locator('main button[aria-haspopup="dialog"]').filter({ hasText: /режим|Хмарний ШІ/ })
 const checkButton = page => page.getByRole('button', { name: 'Перевірити текст' })
 const translator = page => page.getByRole('button', { name: 'Переклад', exact: true })
 const analyzeMode = page => page.getByRole('button', { name: 'Перевірка / Аналіз' })
@@ -350,6 +350,7 @@ async function privateAndHistory(page, stable) {
     localStorage.setItem(key, JSON.stringify(entries))
   }, old)
   await page.reload()
+  await page.getByLabel('Рушій правопису').selectOption('lt')
   await page.getByTitle(old).waitFor()
   await page.getByTitle(old).getByText('Походження невідоме').waitFor()
   await post(page, 'check/fast', () => page.getByTitle(old).click())
@@ -611,6 +612,7 @@ async function cloudInterface(page, stable) {
     headers: { 'Access-Control-Allow-Origin': ui },
   }))
   await page.reload()
+  await page.getByLabel('Рушій правопису').selectOption('lt')
   await modeButton(page).waitFor()
   await checkBudget(page, stable, status)
   assert.equal(usageRequests, 4)
@@ -739,6 +741,39 @@ async function withoutJava(page, stable) {
   assert.deepEqual(await storage(page), before)
 }
 
+async function browserAndServer(page, stable, state) {
+  const engine = page.getByLabel('Рушій правопису')
+  const editor = editorField(page)
+  const status = async () => (await (await page.request.get(api + '/api/v1/spellcheck/status')).json()).state
+  assert.equal(await status(), state === 'disabled' ? 'disabled' : 'idle')
+  assert.equal(await engine.inputValue(), 'browser')
+  const text = 'Це помилкка. This is a speling mistake.'
+  await editor.fill(text)
+  await page.getByText(/Позначок: 2/).waitFor()
+  assert.deepEqual(await page.locator('mark').allTextContents(), ['помилкка', 'speling'])
+  await stable('browser only')
+  assert.equal(await status(), state === 'disabled' ? 'disabled' : 'idle')
+  const checked = await post(page, 'check/fast', () => engine.selectOption('lt'))
+  if (state === 'ready') {
+    assert.equal(checked.components.spellcheck.source, 'local')
+    assert.equal(await status(), 'ready')
+  } else {
+    assert.equal(checked.components.spellcheck.code, state)
+    await page.getByText(state === 'disabled' ? /Вимкнено/ : /не знайдено Java/).first().waitFor()
+    await snapshot(page, 'p19-' + state + '-server')
+  }
+  await engine.selectOption('browser')
+  await page.getByText(/Позначок: 2/).waitFor()
+  assert.deepEqual(await page.locator('mark').allTextContents(), ['помилкка', 'speling'])
+  await snapshot(page, 'p19-' + state + '-browser')
+  await stable('browser after ' + state, 'check/fast')
+  const translate = page.getByRole('button', { name: 'Переклад', exact: true })
+  await translate.click()
+  await stable('no implicit translation')
+  await post(page, 'translate', () => page.getByRole('button', { name: 'Перекласти · демошаблон' }).click())
+  await stable('explicit mock translation', 'translate')
+}
+
 async function main() {
   assert.equal(process.env.ALLOW_CLOUD_AI, 'false', 'Run python -m tests.browser')
   assert.ok(!process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY)
@@ -773,6 +808,12 @@ async function main() {
       return route.abort()
     })
     await signIn(page)
+    if (process.env.P19_ENGINE) {
+      await browserAndServer(page, stable, process.env.P19_ENGINE)
+      assert.deepEqual(errors, [])
+      return
+    }
+    await page.getByLabel('Рушій правопису').selectOption('lt')
     await modeButton(page).waitFor()
     assert.equal(modesRequests, 1)
     if (process.env.P18_NO_JAVA === '1') {
