@@ -11,12 +11,15 @@ export function editorMistakes(text, matches, ignored) {
   for (const match of valid) {
     const start = boundaries[match.offset]
     const end = boundaries[match.offset + match.length]
-    // Перший видимий діапазон має пріоритет. При однаковому початку — довший.
-    if (visible.length && start < visible.at(-1).end) continue
     const word = text.slice(start, end)
     const key = JSON.stringify([word, match.category, match.message])
     if (ignored.some(item => item.key === key && (item.all || item.start === start))) continue
-    visible.push({ ...match, start, end, key, word })
+    const item = { ...match, start, end, key, word }
+    // Keep independent conflicts selectable without duplicating text in the overlay.
+    const previous = visible.at(-1)
+    if (previous && start < previous.end) {
+      if (match.ruleId) (previous.related ??= []).push(item)
+    } else visible.push(item)
   }
   return visible
 }
