@@ -37,3 +37,16 @@ ab012ae86ce4b46b60db5b150869288de9c4a87bc747911764e582125b1b961e  en_US.dic
 526e1dc32d1c0e8806dd72809c017b5546f2104b08b9424a4c47311aca526cca  en_US.aff
 d63c711523fc9504fb71e1278489c6d7bb8cafcba75158c107cd17844955470f  README_en_US.txt
 ```
+
+Додаткові SHA-256 первинних файлів [Emscripten 6.0.6](https://github.com/emscripten-core/emscripten/tree/6.0.6) для перевірки повідомлень і рецепта. У NOTICE.txt об’єднано тексти ліцензій без кінцевих пробілів.
+
+```text
+620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86  LICENSE
+b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b  system/lib/libc/musl/COPYRIGHT
+539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b  system/lib/libcxx/LICENSE.TXT
+e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c  system/lib/libcxxabi/LICENSE.TXT
+1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d  system/lib/compiler-rt/LICENSE.TXT
+abed1def27c0e44baa761e715ad0ad3e7b6802e739d7049f6048b7732a92741e  system/lib/libc/musl/src/stdlib/qsort.c
+175ef7cab6d59b858471ad8ba16ee8a2f0536ddf666742b5e044b187171695d6  system/lib/dlmalloc.c
+d2ba7462cdea088a3ae20175fa23ee5bd58eb53a079ea75b2a02d2489d021896  tools/system_libs.py
+```
