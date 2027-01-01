@@ -1,7 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,12 +39,10 @@ def mock_environment():
 
 @pytest.fixture(scope="session")
 def application(mock_environment):
-    # Під час імпорту routes створюються обидва сервіси.
-    with patch("language_tool_python.LanguageTool", return_value=FakeTool()):
-        from app.main import app
-        from app.services.ai_service import ai_service
+    from app.main import app
+    from app.services.ai_service import ai_service
 
-        assert ai_service.use_mock is True
+    assert ai_service.use_mock is True
     return app
 
 
@@ -75,6 +72,18 @@ def cloud_config(mock_environment):
 
 
 @pytest.fixture
-def client(application, monkeypatch):
+def spell_tool():
+    return FakeTool()
+
+
+@pytest.fixture
+def client(application, monkeypatch, spell_tool):
+    from app.services.spell_worker import check
+    from app.services.spellcheck_service import spell_service
+
+    async def local_check(text):
+        return check(spell_tool, text)
+
+    monkeypatch.setattr(spell_service, "get_detailed_stats", local_check)
     with TestClient(application, base_url="http://127.0.0.1/api/v1/") as api:
         yield api

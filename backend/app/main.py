@@ -14,7 +14,10 @@ async def lifespan(app):
     try:
         yield
     finally:
-        await routes.ai_service.provider.close()
+        try:
+            await routes.spell_service.close()
+        finally:
+            await routes.ai_service.provider.close()
 
 
 app = FastAPI(title=settings.PROJECT_NAME, lifespan=lifespan)

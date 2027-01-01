@@ -19,7 +19,10 @@ export function sourceName(info) {
 export function resultSource(item) {
   if (!item.processingMode || !item.components) return 'Походження невідоме';
   const labels = Object.entries(item.components).map(([name, info]) => {
-    if (name === 'spellcheck') return info.source === 'local' ? 'LanguageTool' : 'Збій правопису';
+    if (name === 'spellcheck') {
+      if (info.source === 'local') return 'LanguageTool';
+      return info.code === 'disabled' ? 'Правопис вимкнено' : 'Правопис недоступний';
+    }
     if (info.code === 'local') return 'ШІ вимкнено';
     if (info.source === 'unavailable') return 'ШІ недоступний';
     if (info.source === 'error') return info.code === 'template' ? 'Збій шаблону' : 'Збій ШІ';

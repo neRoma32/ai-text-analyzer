@@ -293,7 +293,8 @@ export const EditorArea = ({
               {selectedMode === 'analyze' && <span className="text-xs text-right">
                 LanguageTool · локально<br />
                 {spelling?.source === 'local' ? `Помилок: ${mistakes.length}` :
-                  spelling?.source === 'error' ? 'Недоступно' : 'Ще не перевірено'}
+                  spelling?.code === 'disabled' ? 'Вимкнено' :
+                    spelling ? 'Недоступно' : 'Ще не перевірено'}
               </span>}
             </div>
             {renderEditorContent()}

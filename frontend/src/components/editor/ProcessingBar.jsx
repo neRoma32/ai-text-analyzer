@@ -6,8 +6,8 @@ import { Button } from '../ui/Button';
 
 const icons = { local: Monitor, mock: Presentation, cloud: Cloud };
 const hints = {
-  local: 'Правопис і документи локально. Переклад та генерація вимкнені.',
-  mock: 'Правопис локально. Замість ШІ — демонстраційні шаблони без надсилання в хмару.',
+  local: 'Документи обробляються локально. Переклад та генерація вимкнені.',
+  mock: 'Демонстраційні шаблони без надсилання в хмару.',
   cloud: 'Google Gemini отримує текст лише після підтвердження кожної дії.',
 };
 const parts = {
@@ -144,9 +144,11 @@ export function ProcessingBar({ processing, onChange, capabilities, error, resul
           {result.status === 'partial' ? 'Частковий результат' : 'Помилка обробки'}
           {' · ' + failures.map(([key]) => parts[key]).join(', ')}. {messages.join(' ')}
         </p>}
-        {(error || spelling?.message) && <p className="mt-2 text-red-700 dark:text-red-300 font-medium">
-          {error || spelling.message}
+        {spelling?.message && <p className="mt-2 rounded-lg bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100 px-3 py-2">
+          {spelling.message} Редагування та експорт доступні.
         </p>}
+        {error && error !== spelling?.message &&
+          <p className="mt-2 text-red-700 dark:text-red-300 font-medium">{error}</p>}
       </div>
       <ModeDialog dialog={dialog} processing={processing} capabilities={capabilities} onChange={onChange}
         usage={usage} refresh={refresh} />

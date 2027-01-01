@@ -13,11 +13,9 @@ def local_tool(application):
         yield tool
 
 
-@pytest.fixture(autouse=True)
-def real_spelling(local_tool, monkeypatch):
-    from app.services.spellcheck_service import spell_service
-
-    monkeypatch.setattr(spell_service, "_tool", local_tool)
+@pytest.fixture
+def spell_tool(local_tool):
+    return local_tool
 
 
 @pytest.mark.parametrize("route", ["check/fast", "check"])

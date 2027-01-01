@@ -29,6 +29,7 @@ def configured_models():
 
 class Settings:
     PROJECT_NAME: str = "AI Text Analyzer"
+    LANGUAGETOOL_ENABLED = os.getenv("LANGUAGETOOL_ENABLED", "true").strip().lower() == "true"
     VERSION: str = "1.0.0"
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     USE_MOCK_AI: bool = os.getenv("USE_MOCK_AI", "").lower() == "true"

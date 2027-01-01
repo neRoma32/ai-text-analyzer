@@ -18,7 +18,7 @@ from app.schemas.text import (
 from app.services import document_upload
 from app.services.ai_service import MESSAGES, ai_service
 from app.services.report_service import report_service
-from app.services.spellcheck_service import spell_service
+from app.services.spellcheck_service import SpellingFailure, spell_service
 from app.services.word_report_service import word_report_service
 
 router = APIRouter()
@@ -29,14 +29,33 @@ def check_length(text):
         raise HTTPException(status_code=400, detail="Перевищено ліміт 5000 символів.")
 
 
-def spelling(text):
+SPELL_MESSAGES = {
+    "disabled": "Перевірку правопису вимкнено на сервері.",
+    "java_missing": "Правопис недоступний. На сервері не знайдено Java.",
+    "start_failed": "Не вдалося запустити локальну перевірку правопису.",
+    "start_timeout": "Запуск перевірки правопису тривав надто довго.",
+    "check_timeout": "Час перевірки правопису вичерпано.",
+    "busy": "Правопис тимчасово недоступний через навантаження.",
+    "spelling": "Не вдалося завершити перевірку правопису.",
+}
+
+
+@router.get("/spellcheck/status")
+async def spellcheck_status(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"state": spell_service.status()}
+
+
+async def spelling(text):
     try:
-        corrected, mistakes = spell_service.get_detailed_stats(text)
+        corrected, mistakes = await spell_service.get_detailed_stats(text)
         return corrected, mistakes, Component(source="local")
+    except SpellingFailure as exc:
+        code = exc.args[0]
     except Exception:
-        return None, [], Component(
-            source="error", code="spelling", message="Локальна перевірка правопису недоступна."
-        )
+        code = "spelling"
+    source = "error" if code in {"spelling", "check_timeout", "start_timeout"} else "unavailable"
+    return None, [], Component(source=source, code=code, message=SPELL_MESSAGES[code])
 
 
 def metadata(mode, **components):
@@ -78,7 +97,7 @@ async def check_grammar(request: SpellCheckRequest):
     text = request.text
     check_length(text)
     ai = await ai_service.for_request(request)
-    corrected, mistakes, spell = spelling(text)
+    corrected, mistakes, spell = await spelling(text)
     (style, style_info), (analysis, analysis_info), (title, title_info) = await asyncio.gather(
         ai.run(ai.improve_style, text),
         ai.run(ai.analyze_text, text),
@@ -98,7 +117,7 @@ async def check_grammar(request: SpellCheckRequest):
 @router.post("/check/fast", response_model=FastSpellCheckResponse)
 async def check_grammar_fast(request: SpellCheckRequest):
     check_length(request.text)
-    corrected, mistakes, spell = spelling(request.text)
+    corrected, mistakes, spell = await spelling(request.text)
     return FastSpellCheckResponse(
         **metadata("local", spellcheck=spell), mistakes=mistakes, corrected_text=corrected
     )
@@ -223,7 +242,7 @@ UPLOAD_SCHEMA = {
 async def analyze_file(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     options, name, text, total = await document_upload.import_document(request)
-    corrected, mistakes, spell = spelling(text)
+    corrected, mistakes, spell = await spelling(text)
     ai = await ai_service.for_request(options, automatic=True)
     summary, summary_info = await ai.run(ai.describe_text, text)
     style, style_info = await ai.run(ai.improve_style, text)

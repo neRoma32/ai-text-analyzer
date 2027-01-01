@@ -84,7 +84,9 @@ export const useTextAnalyzer = () => {
     invalidateRequests();
     setInput({ text, processed });
     setMistakes([]);
-    setSpelling(null);
+    // Keep a single outage notice while the user continues typing.
+    setSpelling(last => text.trim() && selectedMode === 'analyze' &&
+      last?.source === 'unavailable' ? last : null);
     setIgnoredMistakes(items => moveIgnored(items, inputText, text, caret));
     if (!text.trim() && !uploadedFile) setImportInfo(null);
     setResult({});
@@ -213,7 +215,7 @@ export const useTextAnalyzer = () => {
       };
       setResult(next);
       setIsAssistantOpen(true);
-      if (data.status !== 'error') {
+      if (data.status === 'ok' || data.status === 'partial') {
         save({ ...next, mode: selectedMode, inputText, mistakes: data.result.mistakes });
       }
     } catch (err) {
@@ -398,7 +400,8 @@ export const useTextAnalyzer = () => {
   };
 
   return {
-    processing, changeProcessing, capabilities, result, components, spelling, error,
+    processing, changeProcessing, capabilities, result, components,
+    spelling: selectedMode === 'analyze' ? spelling : null, error,
     inputText, setInputText, outputText, setOutputText,
     isLoading, getStats, handleClear, handleMainAction, handleFileUploadAction,
     selectedMode, setSelectedMode, outputLang, setOutputLang,

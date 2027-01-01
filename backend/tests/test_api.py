@@ -111,10 +111,8 @@ def test_unicode_limit(client, size):
     assert result["omitted_chars"] == max(0, size - 5000)
 
 
-def test_mixed_units_in_match(client, monkeypatch):
+def test_mixed_units_in_match(client, monkeypatch, spell_tool):
     from language_tool_python.match import Match, four_byte_char_positions
-
-    from app.services.spellcheck_service import spell_service
 
     text = "🙂 A🙂B!"
     # Керована відповідь Java. Перше емодзі перед помилкою, друге всередині.
@@ -131,7 +129,7 @@ def test_mixed_units_in_match(client, monkeypatch):
         assert (actual.offset, actual.error_length) == (2, 4)
         return [actual, match(0, 1), match(10, 1), match(2, 0)]
 
-    monkeypatch.setattr(spell_service._tool, "check", check)
+    monkeypatch.setattr(spell_tool, "check", check)
     data = client.post("check/fast", json={"text": text}).json()
     mistake, = data["mistakes"]
     assert (mistake["offset"], mistake["length"]) == (2, 3)

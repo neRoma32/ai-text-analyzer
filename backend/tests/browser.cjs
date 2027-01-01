@@ -681,6 +681,64 @@ async function cloudInterface(page, stable) {
   assert.equal(usageRequests, 7)
 }
 
+async function withoutJava(page, stable) {
+  const editor = editorField(page)
+  const fast = await post(page, 'check/fast', () => editor.fill(sample))
+  assert.equal(fast.components.spellcheck.code, 'java_missing')
+  assert.equal(fast.corrected_text, null)
+  const notice = page.locator('main [role=status]').getByText(/не знайдено Java/)
+  await notice.waitFor()
+  await stable('no Java idle', 'check/fast')
+  await page.getByRole('button', { name: 'Асистент: ВИМК' }).click()
+  assert.ok(await checkButton(page).isEnabled())
+  const result = await post(page, 'check', () => checkButton(page).click())
+  assert.equal(result.status, 'partial')
+  assert.equal(result.components.analysis.source, 'mock')
+  await page.getByTitle(sample, { exact: true }).waitFor()
+  assert.equal(await editor.inputValue(), sample)
+  assert.equal(await page.getByText(/Помилок:|Помилок не знайдено/).count(), 0)
+  await page.getByRole('button', { name: /Статистика тексту/ }).click()
+  await snapshot(page, 'no-java-light')
+  await page.getByTitle('Змінити тему').click()
+  await page.locator('html.dark').waitFor()
+  await snapshot(page, 'no-java-dark')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await notice.scrollIntoViewIfNeeded()
+  const box = await notice.boundingBox()
+  assert.ok(box.x >= 0 && box.x + box.width <= 391)
+  await snapshot(page, 'no-java-narrow')
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  for (const name of ['Word', 'PDF']) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name, exact: true }).click(),
+    ])
+    assert.equal(await download.failure(), null)
+  }
+  await stable('no Java analysis and export', 'check', 'report/word', 'report/pdf')
+  // Isolate the UI response to recovery. The real JVM restart is tested in pytest.
+  const clean = 'Я люблю українську мову.'
+  await page.route(api + '/api/v1/check/fast', route => route.fulfill({ json: {
+    mode: 'local', status: 'ok', components: { spellcheck: { source: 'local' } },
+    corrected_text: clean, mistakes: [],
+  } }), { times: 1 })
+  await post(page, 'check/fast', () => editor.fill(clean))
+  await notice.waitFor({ state: 'hidden' })
+  await page.getByText(/Помилок: 0/).waitFor()
+  await stable('recovered spelling UI', 'check/fast')
+  await openFile(page, stable, 'sample.docx', 'Український текст. Ґґ Єє Іі Її')
+  await notice.waitFor()
+  await openFile(page, stable, 'sample.pdf', 'Sample PDF for import.')
+  await page.getByRole('button', { name: 'Очистити', exact: true }).first().click()
+  assert.equal(await editor.inputValue(), '')
+  const before = await storage(page)
+  await chooseMode(page, 'Демонстраційний режим', true)
+  await post(page, 'check/fast', () => editor.fill('Приватний вигаданий текст.'))
+  await post(page, 'translate', () => translator(page).click())
+  await stable('no Java private translation', 'check/fast', 'translate')
+  assert.deepEqual(await storage(page), before)
+}
+
 async function main() {
   assert.equal(process.env.ALLOW_CLOUD_AI, 'false', 'Run python -m tests.browser')
   assert.ok(!process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY)
@@ -717,6 +775,11 @@ async function main() {
     await signIn(page)
     await modeButton(page).waitFor()
     assert.equal(modesRequests, 1)
+    if (process.env.P18_NO_JAVA === '1') {
+      await withoutJava(page, stable)
+      assert.deepEqual(errors, [])
+      return
+    }
     if (editorTest) {
       await require('./editor.cjs')({ page, post, sample, stable })
       assert.deepEqual(errors, [])

@@ -1,13 +1,15 @@
 """Запускати з backend через python -m tests.browser при запущеному Vite."""
 
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import time
-from contextlib import chdir
+from contextlib import chdir, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import uvicorn
 
@@ -18,10 +20,9 @@ from tests.samples import make_docx, make_pdf
 def run(local):
     from app.main import app
     from app.services.ai_service import ai_service
-    from app.services.spellcheck_service import spell_service
 
     scenario = Path(__file__).with_suffix(".cjs").resolve()
-    with spell_service._tool, TemporaryDirectory() as folder, chdir(folder):
+    with TemporaryDirectory() as folder, chdir(folder):
         assert ai_service.use_mock == (not local)
         assert ai_service.provider.client is None and ai_service.restriction == "disabled"
         Path("sample.docx").write_bytes(make_docx("Український текст. Ґґ Єє Іі Її"))
@@ -32,6 +33,13 @@ def run(local):
 
             Path("editor.docx").write_bytes(make_docx("Це помилкка."))
             Path("editor.pdf").write_bytes(report_service.generate_pdf("Це помилкка.", "Текст"))
+        node = shutil.which("node")
+        node_env = os.environ.copy()
+        offline = os.getenv("P18_NO_JAVA") == "1"
+        if offline:
+            os.environ["PATH"] = ""
+            os.environ.pop("JAVA_HOME", None)
+            assert not shutil.which("java")
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False))
         thread = threading.Thread(target=server.run)
         thread.start()
@@ -41,7 +49,7 @@ def run(local):
                 if not thread.is_alive() or time.monotonic() > deadline:
                     raise RuntimeError("Test backend did not start on port 8000")
                 time.sleep(0.05)
-            subprocess.run(["node", str(scenario)], check=True)
+            subprocess.run([node, str(scenario)], env=node_env, check=True)
         finally:
             server.should_exit = True
             thread.join()
@@ -49,5 +57,6 @@ def run(local):
 
 if __name__ == "__main__":
     local = sys.argv[1:] == ["--local"]
-    with mock_mode(local=local), cached_languagetool():
+    cache = nullcontext() if os.getenv("P18_NO_JAVA") == "1" else cached_languagetool()
+    with mock_mode(local=local), cache, patch.dict(os.environ, LANGUAGETOOL_ENABLED="true"):
         run(local)
