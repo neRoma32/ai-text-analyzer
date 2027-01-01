@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@farscrl/hunspell-wasm": "1.0.1",
     "axios": "^1.23.0",
     "clsx": "^2.1.1",
     "docx-preview": "^0.3.7",

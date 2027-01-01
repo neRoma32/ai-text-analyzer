@@ -1,0 +1,5 @@
+# Preserve upstream bytes on Windows and avoid huge dictionary diffs.
+frontend/public/spell/*.aff binary
+frontend/public/spell/*.dic binary
+frontend/public/spell/README_en_US.txt binary
+frontend/public/spell/NOTICE.txt text eol=lf
