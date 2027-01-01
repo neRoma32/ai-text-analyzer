@@ -20,6 +20,7 @@ export function resultSource(item) {
   if (!item.processingMode || !item.components) return 'Походження невідоме';
   const labels = Object.entries(item.components).map(([name, info]) => {
     if (name === 'spellcheck') {
+      if (info.source === 'browser') return info.code === 'partial' ? 'Браузер · частково' : 'Браузер · Hunspell і правила';
       if (info.source === 'local') return 'LanguageTool';
       return info.code === 'disabled' ? 'Правопис вимкнено' : 'Правопис недоступний';
     }

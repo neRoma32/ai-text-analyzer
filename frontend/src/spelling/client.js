@@ -11,6 +11,7 @@ export function createClient(start = startWorker) {
   const pending = new Map()
 
   function stop(reason = null) {
+    // Termination releases the WASM heap, virtual files and both dictionaries together.
     failure = reason
     worker?.terminate()
     worker = null

@@ -34,6 +34,7 @@ def test_ukrainian_errors(client, route):
     for word in expected:
         assert errors[word]["suggestions"]
         assert errors[word]["message"]
+        assert errors[word]["rule_id"] == "MORFOLOGIK_RULE_UK_UA"
     corrected = result["corrected_text" if route == "check/fast" else "corrected"]
     assert all(word not in corrected for word in expected)
 

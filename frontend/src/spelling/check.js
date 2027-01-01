@@ -45,6 +45,9 @@ export async function checkBrowser(client, document, text, language, personal) {
   }
 }
 
-export function suggest(client, match) {
-  return client.request({ suggestion: { language: match.language, word: normalizeWord(match.original) } })
+export async function suggest(client, match) {
+  const { suggestions = [], error } = await client.request({
+    suggestion: { language: match.language, word: normalizeWord(match.original) },
+  })
+  return { ...match, suggestions, suggestionState: error ? 'error' : suggestions.length ? 'ready' : 'empty' }
 }

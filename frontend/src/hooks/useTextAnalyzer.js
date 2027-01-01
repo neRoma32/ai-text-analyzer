@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { api } from '../services/api';
 import { editorMistakes, moveIgnored } from '../services/mistakes';
+import { useSpelling } from './useSpelling';
+import { fromLanguageTool, mergeFindings } from '../spelling/findings';
 import { useHistory } from './useHistory';
 
 const normalize = text => text.replace(/\r\n?/g, '\n');
@@ -35,6 +37,9 @@ export const useTextAnalyzer = () => {
   const [isAssistantLoading, setIsAssistantLoading] = useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [selectedMode, changeMode] = useState('analyze');
+  const spell = useSpelling(selectedMode === 'analyze');
+  const { browser, check } = spell;
+  const documentId = useRef(1);
   const [outputLang, changeLanguage] = useState('en');
   const [foundMistakes, setMistakes] = useState([]);
   const [ignoredMistakes, setIgnoredMistakes] = useState([]);
@@ -96,6 +101,7 @@ export const useTextAnalyzer = () => {
     if (next.mode === processing.mode && next.private === processing.private) return;
     // Нова згода не повинна запускати переклад попереднього тексту.
     setInputText(inputText, selectedMode === 'translate');
+    if (next.private !== processing.private) spell.privacy(next.private);
     setProcessing(next);
     if (uploadedFile && !inputText) {
       setUploadedFile(null);
@@ -105,7 +111,7 @@ export const useTextAnalyzer = () => {
 
   const setSelectedMode = mode => {
     if (mode === selectedMode) return;
-    setInputText(inputText);
+    setInputText(inputText, browser && mode === 'translate');
     changeMode(mode);
   };
 
@@ -127,6 +133,7 @@ export const useTextAnalyzer = () => {
   };
 
   const closeDocument = () => {
+    documentId.current++;
     setImportInfo(null);
     setUploadedFile(null);
     setViewMode('text');
@@ -157,7 +164,7 @@ export const useTextAnalyzer = () => {
     if (item.outputLang) changeLanguage(item.outputLang);
     setInputText(item.inputText || '', mode === 'translate');
     setResult({ ...item, restored: true });
-    // Для відновленого тексту позначки поставить актуальна перевірка LanguageTool.
+    // Для відновленого тексту позначки поставить активний рушій.
     if (item.assistantResult || item.aiAnalysis) setIsAssistantOpen(true);
   };
 
@@ -194,8 +201,52 @@ export const useTextAnalyzer = () => {
     }
   }, [outputLang, save, importInfo]);
 
+  const serverMatches = (text, matches, version) => mergeFindings(fromLanguageTool(
+    { id: documentId.current, revision: version }, text, matches
+  ));
+
+  const recheck = () => {
+    setInputText(inputText);
+    setSpelling(null);
+  };
+
+  const spellingControls = {
+    ...spell,
+    change: (engine, language) => {
+      spell.setEngine(engine);
+      spell.setLanguage(language);
+      setIgnoredMistakes([]);
+      recheck();
+    },
+    edit: (...args) => {
+      const message = spell.edit(...args);
+      if (!message) recheck();
+      return message;
+    },
+    retry: () => { spell.reset(); recheck(); },
+  };
+
+  const runBrowser = useCallback(async (text, version) => {
+    const data = await check({ id: documentId.current, revision: version }, text);
+    if (revision.current !== version) return;
+    setMistakes(data.mistakes);
+    setSpelling(data.spelling);
+    return data;
+  }, [check]);
+
   const handleMainAction = async () => {
     if (!inputText.trim() || Array.from(inputText).length > 5000) return;
+    if (browser && selectedMode === 'analyze') {
+      invalidateRequests();
+      const data = await runBrowser(inputText, revision.current);
+      if (!data) return;
+      setIsAssistantOpen(true);
+      const next = { processingMode: processing.mode, actionLabel: 'Браузерна перевірка',
+        components: { spellcheck: data.spelling } };
+      setResult(next);
+      if (data.spelling.code === 'ok') save({ ...next, mode: selectedMode, inputText });
+      return;
+    }
     const options = authorize(processing, selectedMode === 'translate' ? 'Переклад з автокорекцією' : checkDetails);
     if (!options) return;
     invalidateRequests();
@@ -206,7 +257,7 @@ export const useTextAnalyzer = () => {
     try {
       const data = await api.checkGrammar(inputText, options);
       if (version !== revision.current) return;
-      setMistakes(data.result.mistakes);
+      setMistakes(serverMatches(inputText, data.result.mistakes, version));
       setSpelling(data.components.spellcheck);
       const next = {
         processingMode: data.mode, components: data.components, status: data.status,
@@ -227,6 +278,7 @@ export const useTextAnalyzer = () => {
 
   const handleAssistant = async (action, type, actionLabel) => {
     if (!inputText.trim() || Array.from(inputText).length > 5000) return;
+    if (browser && !window.confirm('Цю дію виконує локальний сервер. Передати йому текст?')) return;
     const options = authorize(processing, actionLabel);
     if (!options) return;
     const version = revision.current;
@@ -261,6 +313,9 @@ export const useTextAnalyzer = () => {
     const editInput = selectedMode === 'analyze';
     const text = editInput ? inputText : outputText;
     if (!text.trim() || Array.from(text).length > 5000) return;
+    if (browser && editInput && !window.confirm(improve
+      ? 'Передати текст локальному серверу для покращення й перевірки LanguageTool?'
+      : 'Передати текст локальному серверу для перетворення?')) return;
     const options = authorize(processing, improve ? checkDetails : actionLabel);
     if (!options) return;
     invalidateRequests();
@@ -271,8 +326,10 @@ export const useTextAnalyzer = () => {
       if (version !== revision.current) return;
       const value = improve ? data.result.style_improved : data.processed_text;
       if (!value) {
-        setSpelling(data.components.spellcheck);
-        setMistakes(data.result.mistakes);
+        if (!browser) {
+          setSpelling(data.components.spellcheck);
+          setMistakes(serverMatches(inputText, data.result.mistakes, version));
+        }
         setResult({ processingMode: data.mode, components: data.components, status: data.status,
           aiAnalysis: data.ai_analysis, title: data.title });
         return;
@@ -307,39 +364,44 @@ export const useTextAnalyzer = () => {
     const timer = setTimeout(async () => {
       if (version !== revision.current) return;
       try {
+        if (browser) {
+          await runBrowser(text, version);
+          return;
+        }
         const data = await api.fastCheck(text);
         if (version !== revision.current) return;
-        setMistakes(data.mistakes);
+        setMistakes(serverMatches(text, data.mistakes, version));
         setSpelling(data.components.spellcheck);
       } catch {
         if (version === revision.current) {
           setSpelling({ source: 'error', message: 'Не вдалося перевірити правопис локально.' });
         }
       }
-    }, 800);
+    }, browser ? 320 : 800);
     return () => clearTimeout(timer);
-  }, [input, selectedMode]);
+  }, [input, selectedMode, browser, runBrowser]);
 
   useEffect(() => {
     const { text, processed } = input;
-    if (processing.mode !== 'mock' || selectedMode !== 'translate' ||
+    if (browser || processing.mode !== 'mock' || selectedMode !== 'translate' ||
       processed || !text.trim() || Array.from(text).length > 5000) return;
     const version = revision.current;
     const timer = setTimeout(() => {
       if (version === revision.current) translate(text, processing, version);
     }, 2000);
     return () => clearTimeout(timer);
-  }, [input, processing, selectedMode, translate]);
+  }, [input, processing, selectedMode, translate, browser]);
 
   const handleFileUploadAction = async file => {
-    invalidateRequests();
-    const version = revision.current;
     const type = file.name.match(/\.(txt|docx|pdf)$/i)?.[1].toLowerCase();
     if (!type || !file.size) {
       setError(!type ? 'Формат не підтримується. Виберіть TXT, DOCX або PDF.'
         : 'Файл порожній. Виберіть документ із текстом.');
       return;
     }
+    if (browser && !window.confirm('Імпорт передає файл локальному серверу й перемикає правопис на LanguageTool. Продовжити?')) return;
+    invalidateRequests();
+    const version = revision.current;
     setIsLoading(true);
     try {
       const limits = await api.documentLimits();
@@ -361,7 +423,8 @@ export const useTextAnalyzer = () => {
         setImportInfo({ total: data.total_chars, included: data.char_count, omitted: data.omitted_chars });
       }
       setInput({ text: normalize(data.original_text), processed: true });
-      setMistakes(data.spellcheck.mistakes);
+      spell.setEngine('lt');
+      setMistakes(serverMatches(normalize(data.original_text), data.spellcheck.mistakes, version));
       setSpelling(data.components.spellcheck);
       setResult({
         processingMode: data.mode, components: data.components,
@@ -376,8 +439,11 @@ export const useTextAnalyzer = () => {
     }
   };
 
-  const applyCorrection = (mistake, suggestion) => {
-    if (!mistakes.includes(mistake) || !mistake.suggestions.includes(suggestion)) return;
+  const isCurrent = item => mistakes.some(m => m === item || m.related?.includes(item))
+    && inputText.slice(item.start, item.end) === item.original;
+
+  const applyCorrection = (mistake, suggestion, offered) => {
+    if (!isCurrent(mistake) || !offered.includes(suggestion)) return;
     const { start, end, offset, length } = mistake;
     const replacement = normalize(suggestion);
     setPrevious({ text: inputText, importInfo });
@@ -387,20 +453,20 @@ export const useTextAnalyzer = () => {
     const delta = Array.from(replacement).length - length;
     setMistakes(foundMistakes.flatMap(m => {
       if (!Number.isInteger(m?.offset) || !Number.isInteger(m.length) || m.offset < 0 || m.length <= 0) return [];
-      if (m.offset + m.length <= offset) return [m];
-      if (m.offset >= offset + length) return [{ ...m, offset: m.offset + delta }];
+      if (m.offset + m.length <= offset) return [{ ...m, revision: revision.current }];
+      if (m.offset >= offset + length) return [{ ...m, revision: revision.current, offset: m.offset + delta }];
       return [];
     }));
   };
 
   const dismissMistake = (mistake, all) => {
-    if (!mistakes.includes(mistake)) return;
+    if (!isCurrent(mistake)) return;
     const { key, start, end } = mistake;
     setIgnoredMistakes(items => [...items, { key, start, end, all }]);
   };
 
   return {
-    processing, changeProcessing, capabilities, result, components,
+    processing, changeProcessing, capabilities, result, components, spell: spellingControls,
     spelling: selectedMode === 'analyze' ? spelling : null, error,
     inputText, setInputText, outputText, setOutputText,
     isLoading, getStats, handleClear, handleMainAction, handleFileUploadAction,

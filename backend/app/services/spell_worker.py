@@ -82,6 +82,7 @@ def check(tool, text: str) -> tuple[str, list[Mistake]]:
 
         mistakes.append(
             Mistake(
+                rule_id=getattr(match, "rule_id", None),
                 message=match.message,
                 suggestions=match.replacements[:5],
                 offset=match.offset,

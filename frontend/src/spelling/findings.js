@@ -3,7 +3,7 @@ export function finding(document, scan, index, end, details) {
     documentId: document.id, revision: document.revision,
     offset: scan.positions[index], length: scan.positions[end] - scan.positions[index],
     original: scan.text.slice(index, end), severity: 'error',
-    suggestions: [], suggestionState: 'pending', ...details,
+    suggestions: [], suggestionState: 'deferred', ...details,
   }
 }
 
@@ -11,7 +11,7 @@ export function fromLanguageTool(document, text, matches) {
   const chars = Array.from(text)
   return matches.map(m => ({
     ...m, documentId: document.id, revision: document.revision, language: 'uk',
-    source: 'LanguageTool', ruleId: m.ruleId || 'LT_UNSPECIFIED',
+    source: 'LanguageTool', ruleId: m.rule_id || m.ruleId || 'LT_UNSPECIFIED',
     original: chars.slice(m.offset, m.offset + m.length).join(''),
     severity: 'error', suggestionState: m.suggestions?.length ? 'ready' : 'empty',
     suggestions: m.suggestions || [],

@@ -71,7 +71,7 @@ const Accordion = ({ title, icon, defaultExpanded = true, children, badge }) => 
 };
 
 export const MistakesPanel = ({
-  components, result, spelling, localOnly,
+  components, result, spelling, localOnly, browser,
   mistakes = [],
   inputText = '',
   aiAnalysis = null,
@@ -188,14 +188,14 @@ export const MistakesPanel = ({
 
         {/* Mistakes Section */}
         <Accordion 
-          title="Правопис · LanguageTool локально"
+          title={browser ? 'Правопис · браузер' : 'Правопис · LanguageTool локально'}
           icon={<SpellCheck className="w-4 h-4 text-red-500" />} 
-          badge={spelling?.source === 'local' ? mistakes.length : undefined}
+          badge={spelling?.source === 'local' || spelling?.code === 'ok' ? mistakes.length : undefined}
         >
-          {spelling?.source !== 'local' ? (
+          {spelling?.source !== 'local' && spelling?.code !== 'ok' ? (
             <p className="text-sm">{spelling?.message || 'Ще не перевірено'}</p>
           ) : mistakes.length === 0 ? (
-            <p className="text-sm text-green-800 dark:text-green-300 text-center py-2">✅ Помилок не знайдено!</p>
+            <p className="text-sm text-green-800 dark:text-green-300 text-center py-2">{browser ? 'Немає зауважень у перевірених фрагментах.' : '✅ Помилок не знайдено!'}</p>
           ) : (
             <div className="flex flex-col gap-3">
               {Object.entries(mistakesByCategory)
@@ -250,7 +250,7 @@ export const MistakesPanel = ({
           icon={<BrainCircuit className="w-4 h-4 text-purple-500" />}
         >
           {!aiAnalysis ? (
-            <p className="text-sm text-textMuted text-center py-2">{components.analysis?.message || (localOnly ? 'Генерація вимкнена.' : 'Натисніть «Перевірити текст».')}</p>
+            <p className="text-sm text-textMuted text-center py-2">{components.analysis?.message || (browser ? 'Для повного аналізу виберіть LanguageTool і потрібний режим ШІ.' : localOnly ? 'Генерація вимкнена.' : 'Натисніть «Перевірити текст».')}</p>
           ) : (
             <div className="bg-surfaceHover p-3 rounded-xl flex flex-col gap-1 border border-border">
               <AIChip 

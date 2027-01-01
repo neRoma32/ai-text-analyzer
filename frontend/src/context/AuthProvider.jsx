@@ -32,7 +32,11 @@ export const AuthProvider = ({ children }) => {
 
   // Sync users to localStorage
   useEffect(() => {
-    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+    try {
+      localStorage.setItem(USERS_KEY, JSON.stringify(users));
+    } catch {
+      // The current profile can still work in memory.
+    }
   }, [users]);
 
   // Login action
@@ -55,10 +59,11 @@ export const AuthProvider = ({ children }) => {
 
     // Set user
     setCurrentUser(user);
-    if (rememberMe) {
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
-    } else {
-      sessionStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
+    try {
+      const storage = rememberMe ? localStorage : sessionStorage;
+      storage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
+    } catch {
+      // No persistent session when storage is blocked.
     }
 
     setAuthLoading(false);
@@ -95,8 +100,9 @@ export const AuthProvider = ({ children }) => {
   // Logout action
   const logout = () => {
     setCurrentUser(null);
-    localStorage.removeItem(CURRENT_USER_KEY);
-    sessionStorage.removeItem(CURRENT_USER_KEY);
+    for (const name of ['localStorage', 'sessionStorage']) {
+      try { window[name].removeItem(CURRENT_USER_KEY); } catch { /* Storage blocked. */ }
+    }
   };
 
   // Update user profile settings

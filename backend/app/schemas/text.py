@@ -23,6 +23,7 @@ class ProcessingResponse(BaseModel):
 
 
 class Mistake(BaseModel):
+    rule_id: str | None = None
     message: str
     suggestions: List[str]
     offset: int = Field(ge=0, description="Початок у кодових точках Unicode від нуля.")

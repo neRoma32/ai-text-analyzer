@@ -35,7 +35,7 @@ function MainAnalyzerApp() {
   }, []);
 
   const {
-    processing, changeProcessing, capabilities, result, components, spelling, error,
+    processing, changeProcessing, capabilities, result, components, spelling, spell, error,
     inputText,
     setInputText,
     outputText,
@@ -116,10 +116,14 @@ function MainAnalyzerApp() {
         <main className="flex-1 min-w-0 flex flex-col p-3 md:p-5 overflow-y-auto">
           <ProcessingBar processing={processing} onChange={changeProcessing} capabilities={capabilities}
             error={error} result={result} spelling={spelling} />
+          {selectedMode === 'translate' && spell.browser && processing.mode !== 'local' && <p className="mb-2 text-sm">
+            Переклад передає текст локальному серверу за кнопкою. Автопереклад вимкнено.
+          </p>}
           <div className="flex-auto flex flex-col xl:flex-row gap-4 xl:gap-5 xl:min-h-[680px]">
             {/* Left Column - Input */}
             <div className="flex-auto xl:flex-1 flex flex-col min-w-0 min-h-[620px]">
               <EditorArea
+                spell={spell}
                 processing={processing}
                 spelling={spelling}
                 text={inputText}
@@ -150,6 +154,7 @@ function MainAnalyzerApp() {
                 <ResultArea
                   processing={processing}
                   result={result}
+                  manualMock={spell.browser && processing.mode === 'mock'}
                   onTranslate={handleMainAction}
                   text={outputText}
                   setText={setOutputText}
@@ -167,6 +172,7 @@ function MainAnalyzerApp() {
             {isAssistantOpen && selectedMode === 'analyze' && (
               <div className="w-full xl:w-[400px] flex-shrink-0 flex flex-col h-[720px] xl:h-auto xl:min-h-0">
                 <MistakesPanel 
+                  browser={spell.browser}
                   components={components}
                   spelling={spelling}
                   result={result}

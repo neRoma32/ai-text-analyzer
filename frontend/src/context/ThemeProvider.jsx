@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react';
 import { ThemeContext } from './ThemeContext';
 
+function loadTheme(key, fallback) {
+  try {
+    return localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('themeMode') || 'light';
+    return loadTheme('themeMode', 'light');
   });
 
   const [accentColor, setAccentColor] = useState(() => {
-    return localStorage.getItem('themeAccent') || 'blue';
+    return loadTheme('themeAccent', 'blue');
   });
 
   useEffect(() => {
@@ -22,11 +30,9 @@ export const ThemeProvider = ({ children }) => {
     root.classList.add(`theme-${accentColor}`);
 
     // Save to localStorage
-    localStorage.setItem('themeMode', theme);
-    localStorage.setItem('themeAccent', accentColor);
-
-    // Sync theme settings to active user profile
     try {
+      localStorage.setItem('themeMode', theme);
+      localStorage.setItem('themeAccent', accentColor);
       const currentUserStr = localStorage.getItem('textAnalyzer_currentUser') || sessionStorage.getItem('textAnalyzer_currentUser');
       if (currentUserStr) {
         const currentUser = JSON.parse(currentUserStr);
@@ -50,8 +56,8 @@ export const ThemeProvider = ({ children }) => {
           }
         }
       }
-    } catch (e) {
-      console.error('Error syncing theme settings to current user profile', e);
+    } catch {
+      // Rendering and spelling still work when browser storage is blocked.
     }
   }, [theme, accentColor]);
 

@@ -82,7 +82,7 @@ function ModeDialog({ dialog, processing, capabilities, onChange, usage, refresh
           </span>
         </label>
         <p className="text-sm bg-surfaceHover p-3 rounded-xl">
-          Текст обробляє локальний сервер. Імпорт та експорт можуть створювати тимчасові файли.
+          Браузерна перевірка залишається у вкладці. LanguageTool, імпорт, експорт і генерація використовують локальний сервер.
           Без приватності історія зберігається в цьому браузері.
         </p>
         <div className="mt-4 flex justify-end gap-2">

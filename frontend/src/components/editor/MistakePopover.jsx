@@ -1,10 +1,27 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../ui/Button';
 
-export function MistakePopover({ active, onEnter, onLeave, onClose, onApply, onIgnore }) {
+export function MistakePopover({ active, onEnter, onLeave, onClose, onApply, onIgnore, lookup, onAdd }) {
   const panel = useRef(null);
-  const { mistake, rect, keyboard } = active;
+  const { rect, keyboard } = active;
+  const [choice, setChoice] = useState(0);
+  const mistake = choice ? active.mistake.related[choice - 1] : active.mistake;
+  const [reply, setReply] = useState(null);
+  const pending = mistake.suggestionState === 'deferred';
+  const answer = reply?.item === mistake ? reply.data : null;
+  const suggestions = answer?.suggestions || mistake.suggestions;
+
+  useEffect(() => {
+    if (!pending) return;
+    let current = true;
+    queueMicrotask(async () => {
+      if (!current) return;
+      const data = await lookup(mistake);
+      if (current) setReply({ item: mistake, data });
+    });
+    return () => { current = false; };
+  }, [pending, lookup, mistake]);
 
   useLayoutEffect(() => {
     const element = panel.current;
@@ -13,8 +30,10 @@ export function MistakePopover({ active, onEnter, onLeave, onClose, onApply, onI
     const top = below + height <= window.innerHeight - 8 ? below : rect.top - height - 6;
     element.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
     element.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
-    if (keyboard) element.querySelector('button').focus({ preventScroll: true });
-  }, [keyboard, rect]);
+    if (keyboard && !element.contains(document.activeElement)) {
+      element.querySelector('select,button').focus({ preventScroll: true });
+    }
+  }, [keyboard, rect, mistake, answer]);
 
   return createPortal(
     <div ref={panel} role="dialog" aria-label="Виправлення"
@@ -22,19 +41,31 @@ export function MistakePopover({ active, onEnter, onLeave, onClose, onApply, onI
       onMouseEnter={onEnter} onMouseLeave={onLeave}
       onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onLeave(event); }}>
-      <p className="text-xs text-textMuted mb-1">Виправлення</p>
+      {active.mistake.related && <select aria-label="Зауваження на ділянці" value={choice}
+        className="mb-2 w-full bg-surface text-sm" onChange={e => setChoice(Number(e.target.value))}>
+        {[active.mistake, ...active.mistake.related].map((item, index) =>
+          <option key={index} value={index}>{index + 1}. {item.category} · {item.original}</option>)}
+      </select>}
+      <p className="text-xs text-textMuted mb-1">
+        {mistake.severity === 'advice' ? 'Порада' : 'Виправлення'} · {mistake.source === 'rules' ? 'Правило' : mistake.source} {mistake.dictionary}
+      </p>
       <strong className="block text-sm break-words max-h-16 overflow-auto">{mistake.word}</strong>
       <div className="flex flex-col gap-1 my-2">
-        {mistake.suggestions.map((suggestion, index) => (
-          <button key={index} onClick={() => onApply(suggestion)}
-            className="text-left px-2 py-1.5 rounded-lg text-accent-600 font-semibold hover:bg-surfaceHover break-words">
+        <p className="text-sm">{mistake.message}</p>
+        {suggestions.map((suggestion, index) => (
+          <button key={index} onClick={() => onApply(mistake, suggestion, suggestions)}
+            className="text-left px-2 py-1.5 rounded-lg text-accent-600 dark:text-blue-300 font-semibold hover:bg-surfaceHover break-words">
             {suggestion === '' ? '[Видалити зайве]' : suggestion === ' ' ? '[Замінити на пробіл]' : suggestion}
           </button>
         ))}
-        {!mistake.suggestions.length && <p className="text-sm">{mistake.message} Відредагуйте вручну.</p>}
+        {!suggestions.length && <p role="status" className="text-sm">
+          {pending && !answer ? 'Шукаємо підказки…' : answer?.suggestionState === 'error' ? 'Підказки недоступні.' : 'Відредагуйте вручну.'}
+        </p>}
+        {mistake.source === 'Hunspell' && <Button variant="outline" size="sm"
+          onClick={() => onAdd(mistake)}>Додати до словника</Button>}
       </div>
-      <Button variant="ghost" size="sm" onClick={() => onIgnore(false)}>Ігнорувати один раз</Button>
-      <Button variant="ghost" size="sm" onClick={() => onIgnore(true)}>Ігнорувати всі входження</Button>
+      <Button variant="ghost" size="sm" onClick={() => onIgnore(mistake, false)}>Ігнорувати один раз</Button>
+      <Button variant="ghost" size="sm" onClick={() => onIgnore(mistake, true)}>Ігнорувати всі входження</Button>
     </div>,
     document.body
   );

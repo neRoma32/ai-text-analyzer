@@ -1,6 +1,7 @@
 import { useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { FileText, Undo2, Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { SpellingBar } from './SpellingBar';
 import { MistakePopover } from './MistakePopover';
 import { DocumentViewer } from './DocumentViewer';
 import { ResultActionsPanel } from '../result/ResultActionsPanel';
@@ -11,7 +12,7 @@ export const EditorArea = ({
   setText, 
   stats,
   processing,
-  spelling,
+  spelling, spell,
   onClear, 
   isLoading, 
   onFileUploadAction, 
@@ -77,6 +78,7 @@ export const EditorArea = ({
 
   const downloadFile = async (type) => {
     if (!text) return;
+    if (spell.browser && !window.confirm('Експорт передає текст локальному серверу. Продовжити?')) return;
     setIsDownloading(type);
     try {
       const blob = await api.report(type, text, processing);
@@ -192,9 +194,9 @@ export const EditorArea = ({
   const renderHighlights = () => {
     const parts = [];
     let last = 0;
-    for (const { start, end, word } of mistakes) {
+    for (const { start, end, word, severity } of mistakes) {
       parts.push(text.slice(last, start));
-      parts.push(<mark key={start} className="bg-transparent text-transparent underline decoration-red-500 decoration-2 underline-offset-4">{word}</mark>);
+      parts.push(<mark key={start} className={`bg-transparent text-transparent underline ${severity === 'advice' ? 'decoration-amber-500' : 'decoration-red-500'} decoration-2 underline-offset-4`}>{word}</mark>);
       last = end;
     }
     parts.push(text.slice(last));
@@ -271,6 +273,8 @@ export const EditorArea = ({
         {uploadedFile && ' Вкладка «Документ» показує оригінал.'}
       </div>}
 
+      {selectedMode === 'analyze' && <SpellingBar spell={spell} privacy={processing.private} spelling={spelling} />}
+
       {/* Main Viewport */}
       <div className="flex-grow flex flex-col min-h-[300px]">
         {uploadedFile ? (
@@ -291,10 +295,12 @@ export const EditorArea = ({
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-lg font-semibold text-text">Вхідний текст</h3>
               {selectedMode === 'analyze' && <span className="text-xs text-right">
-                LanguageTool · локально<br />
-                {spelling?.source === 'local' ? `Помилок: ${mistakes.length}` :
-                  spelling?.code === 'disabled' ? 'Вимкнено' :
-                    spelling ? 'Недоступно' : 'Ще не перевірено'}
+                {spell.browser ? (spelling ? <>Позначок: {mistakes.length} · Пропущено слів: {spelling.skipped ?? 0}</> : 'Ще не перевірено') : <>
+                  LanguageTool · локально<br />
+                  {spelling?.source === 'local' ? `Помилок: ${mistakes.length}` :
+                    spelling?.code === 'disabled' ? 'Вимкнено' :
+                      spelling ? 'Недоступно' : 'Ще не перевірено'}
+                </>}
               </span>}
             </div>
             {renderEditorContent()}
@@ -304,12 +310,15 @@ export const EditorArea = ({
 
       {active && !isLoading && viewMode === 'text' && (
         <MistakePopover active={active} onEnter={keepOpen} onLeave={leave} onClose={returnFocus}
-          onApply={suggestion => {
-            applyCorrection(active.mistake, suggestion);
+          key={active.mistake.start}
+          lookup={spell.lookup}
+          onAdd={item => { spell.edit(item.language, item.original); returnFocus(); }}
+          onApply={(item, suggestion, offered) => {
+            applyCorrection(item, suggestion, offered);
             returnFocus();
           }}
-          onIgnore={all => {
-            dismissMistake(active.mistake, all);
+          onIgnore={(item, all) => {
+            dismissMistake(item, all);
             returnFocus();
           }}
         />

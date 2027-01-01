@@ -5,7 +5,7 @@ import { Copy, FileText, Trash2, Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { ResultActionsPanel } from './ResultActionsPanel';
 
-export const ResultArea = ({ processing, result, onTranslate, text, setText, stats, isLoading, outputLang, setOutputLang, selectedMode, onAction }) => {
+export const ResultArea = ({ processing, result, manualMock, onTranslate, text, setText, stats, isLoading, outputLang, setOutputLang, selectedMode, onAction }) => {
   const overLimit = Array.from(text).length > 5000;
   const textFieldRef = useRef(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -53,7 +53,7 @@ export const ResultArea = ({ processing, result, onTranslate, text, setText, sta
           {selectedMode === 'translate' && <span className="text-xs">
             {text ? (result.edited ? 'Змінено вручну' : resultSource(result)) : {
               local: 'Переклад недоступний локально',
-              mock: 'Автопереклад · демошаблон',
+              mock: manualMock ? 'Переклад за запитом · демошаблон' : 'Автопереклад · демошаблон',
               cloud: 'Переклад з автокорекцією за підтвердженням',
             }[processing.mode]}
           </span>}
@@ -69,8 +69,8 @@ export const ResultArea = ({ processing, result, onTranslate, text, setText, sta
           <option value="fr">Français</option>
           <option value="es">Español</option>
         </select>
-        {processing.mode === 'cloud' && <Button size="sm" disabled={isLoading} onClick={onTranslate}>
-          Перекласти через Gemini
+        {(manualMock || processing.mode === 'cloud') && <Button size="sm" disabled={isLoading} onClick={onTranslate}>
+          {manualMock ? 'Перекласти · демошаблон' : 'Перекласти через Gemini'}
         </Button>}
       </div>
 

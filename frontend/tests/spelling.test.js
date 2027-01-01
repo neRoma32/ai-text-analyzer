@@ -6,7 +6,7 @@ import { editorMistakes } from '../src/services/mistakes.js'
 import { dictionaries, scan, personalWord } from '../src/spelling/language.js'
 import { formalChecks } from '../src/spelling/rules.js'
 import { fromLanguageTool, mergeFindings } from '../src/spelling/findings.js'
-import { checkBrowser } from '../src/spelling/check.js'
+import { checkBrowser, suggest } from '../src/spelling/check.js'
 import { readPersonal, editPersonal, personalKeys } from '../src/spelling/personal.js'
 import { createClient } from '../src/spelling/client.js'
 
@@ -79,6 +79,13 @@ test('language selection and personal dictionary never suppress formal issues', 
   const text = '🙂\nСловоо словоо , спелл Speling'
   const items = await check(text, 'auto')
   assert.deepEqual(items.map(m => m.ruleId), ['REPEAT', 'BEFORE_SIGN', 'UNKNOWN_WORD', 'UNKNOWN_WORD'])
+  assert.equal(items.at(-1).suggestionState, 'deferred')
+  for (const [reply, state] of [[{ suggestions: ['Spelling'] }, 'ready'], [{ suggestions: [] }, 'empty'], [{ error: 'wasm' }, 'error']]) {
+    const resolved = await suggest({ request: () => reply }, items.at(-1))
+    assert.equal(resolved.suggestionState, state)
+    assert.equal(resolved.dictionary, 'en_US 2026.02.25')
+    assert.equal(resolved.original, 'Speling')
+  }
   assert.equal((await check(text, 'uk')).at(-1).original, 'спелл')
   assert.equal((await check(text, 'en')).at(-1).original, 'Speling')
   assert.deepEqual(await check('', 'auto'), [])
@@ -90,6 +97,9 @@ test('wire contract, conflicting suggestions, nested and partial ranges', () => 
   const text = '🙂\nМи ми тут.'
   const [m] = rules(text)
   const lt = fromLanguageTool(document, text, [{ ...m, suggestions: ['Ми', 'ми'] }])[0]
+  const [api] = fromLanguageTool(document, text, [{ rule_id: 'TEST_RULE', offset: 2, length: 2 }])
+  assert.equal(api.ruleId, 'TEST_RULE')
+  assert.equal(api.original, 'Ми')
   const items = mergeFindings([m, lt, { ...m, offset: 2, length: 2, message: 'nested' },
     { ...m, offset: 5, length: 5, message: 'overlap' }])
   assert.deepEqual(JSON.parse(JSON.stringify(items)), items)
