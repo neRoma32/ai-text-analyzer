@@ -45,6 +45,35 @@ export async function checkBrowser(client, document, text, language, personal) {
   }
 }
 
+// Store only context-free Worker results. A hit reuses no offsets, revisions
+// or references to the previously selected occurrence.
+export function suggestionCache(client) {
+  const entries = new Map()
+  async function lookup(match) {
+    if (match.source !== 'Hunspell') return match
+    const key = JSON.stringify([match.documentId, match.source, match.language,
+      match.dictionary, normalizeWord(match.original)])
+    let pending = entries.get(key)
+    if (pending) entries.delete(key)
+    else {
+      pending = suggest(client, match).then(({ suggestions, suggestionState }) => ({
+        suggestions, suggestionState,
+      }))
+      if (entries.size >= 64) entries.delete(entries.keys().next().value)
+    }
+    entries.set(key, pending)
+    try {
+      const data = await pending
+      if (data.suggestionState === 'error' && entries.get(key) === pending) entries.delete(key)
+      return { ...match, ...data }
+    } catch (error) {
+      if (entries.get(key) === pending) entries.delete(key)
+      throw error
+    }
+  }
+  return { lookup, clear: () => entries.clear(), get size() { return entries.size } }
+}
+
 export async function suggest(client, match) {
   const { suggestions = [], error } = await client.request({
     suggestion: { language: match.language, word: normalizeWord(match.original) },

@@ -35,6 +35,8 @@ export const EditorArea = ({
   const textFieldRef = useRef(null);
   const backdropRef = useRef(null);
   const closeTimer = useRef(null);
+  const pendingPaste = useRef(null);
+  const correction = useRef(null);
 
   const [popover, setActive] = useState(null);
   const active = popover && mistakes.includes(popover.mistake) ? popover : null;
@@ -54,7 +56,17 @@ export const EditorArea = ({
     layer.scrollLeft = field.scrollLeft;
   }, []);
 
-  useLayoutEffect(syncScroll, [syncScroll, text, mistakes, viewMode, uploadedFile]);
+  useLayoutEffect(() => {
+    const field = textFieldRef.current;
+    const edit = correction.current;
+    correction.current = null;
+    if (edit && field === edit.field && text === edit.value) {
+      field.setSelectionRange(edit.caret, edit.caret);
+      field.scrollTop = edit.top;
+    }
+    syncScroll();
+    return () => { pendingPaste.current = null; };
+  }, [syncScroll, text, mistakes, viewMode, uploadedFile]);
 
   useLayoutEffect(() => {
     const field = textFieldRef.current;
@@ -100,8 +112,12 @@ export const EditorArea = ({
 
   const handlePaste = async () => {
     try {
+      const request = Symbol();
+      pendingPaste.current = request;
       const clipboardText = await navigator.clipboard.readText();
-      setText(text + clipboardText);
+      if (request !== pendingPaste.current) return;
+      const value = text + clipboardText.replace(/\r\n?/g, '\n');
+      setText(value, false, value.length);
     } catch {
       alert('Не вдалося прочитати буфер обміну.');
     }
@@ -191,6 +207,22 @@ export const EditorArea = ({
     textFieldRef.current?.focus({ preventScroll: true });
   };
 
+  const replace = (start, end, replacement) => {
+    const field = textFieldRef.current;
+    if (!field || field.value !== text || field.disabled) return;
+    const value = text.slice(0, start) + replacement + text.slice(end);
+    if (value === text) return;
+    const caret = start + replacement.length;
+    correction.current = { field, value, caret, top: field.scrollTop };
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(start, end);
+    // Native insertion joins the textarea undo stack and fires onChange.
+    // Keep the existing Undo button and controlled input fallback elsewhere.
+    if (!document.execCommand?.('insertText', false, replacement)) {
+      setText(value, false, caret);
+    }
+  };
+
   const renderHighlights = () => {
     const parts = [];
     let last = 0;
@@ -220,9 +252,10 @@ export const EditorArea = ({
         placeholder="Введіть текст..."
         value={text}
         onChange={(e) => {
-          setText(e.target.value, false, e.target.selectionStart);
+          setText(e.target.value, e.nativeEvent.isComposing, e.target.selectionEnd);
           close();
         }}
+        onCompositionEnd={e => setText(e.currentTarget.value, false, e.currentTarget.selectionEnd)}
         aria-keyshortcuts="Alt+ArrowDown"
         onKeyDown={handleKeyDown}
         onMouseMove={locate}
@@ -314,7 +347,7 @@ export const EditorArea = ({
           lookup={spell.lookup}
           onAdd={item => { spell.edit(item.language, item.original); returnFocus(); }}
           onApply={(item, suggestion, offered) => {
-            applyCorrection(item, suggestion, offered);
+            applyCorrection(item, suggestion, offered, replace);
             returnFocus();
           }}
           onIgnore={(item, all) => {

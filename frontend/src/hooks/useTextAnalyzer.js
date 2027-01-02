@@ -1,6 +1,8 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } from 'react';
 import { api } from '../services/api';
 import { editorMistakes, moveIgnored } from '../services/mistakes';
+import { moveFindings } from '../spelling/edits';
+import { wordKey } from '../spelling/language';
 import { useSpelling } from './useSpelling';
 import { fromLanguageTool, mergeFindings } from '../spelling/findings';
 import { useHistory } from './useHistory';
@@ -55,6 +57,12 @@ export const useTextAnalyzer = () => {
   const mistakes = useMemo(() => editorMistakes(inputText, foundMistakes, ignoredMistakes),
     [inputText, foundMistakes, ignoredMistakes]);
 
+  const liveMistakes = useRef(null);
+  useLayoutEffect(() => {
+    liveMistakes.current = mistakes;
+    return () => { liveMistakes.current = null; };
+  }, [mistakes]);
+
   // P05. Один номер для тексту, файла, напряму роботи та дозволів на обробку.
   const revision = useRef(0);
   useEffect(() => {
@@ -84,11 +92,22 @@ export const useTextAnalyzer = () => {
     setError('');
   };
 
-  const setInputText = (value, processed = false, caret) => {
+  const setInputText = (value, processed = false, caret, { reset, personal } = {}) => {
     const text = normalize(typeof value === 'function' ? value(inputText) : value);
     invalidateRequests();
     setInput({ text, processed });
-    setMistakes([]);
+    const doc = { id: documentId.current, revision: revision.current };
+    const restart = reset || !text.trim() || (text === inputText && caret == null);
+    if (restart) spell.clearCache();
+    if (personal) {
+      setMistakes(items => items.filter(m => m.source !== 'Hunspell' ||
+        m.language !== personal.language || wordKey(m.original) !== personal.key)
+        .map(m => ({ ...m, revision: doc.revision })));
+    } else if (restart) {
+      setMistakes([]);
+    } else if (text !== inputText) {
+      setMistakes(items => moveFindings(items, inputText, text, caret, doc));
+    }
     // Keep a single outage notice while the user continues typing.
     setSpelling(last => text.trim() && selectedMode === 'analyze' &&
       last?.source === 'unavailable' ? last : null);
@@ -134,6 +153,7 @@ export const useTextAnalyzer = () => {
 
   const closeDocument = () => {
     documentId.current++;
+    spell.clearCache();
     setImportInfo(null);
     setUploadedFile(null);
     setViewMode('text');
@@ -162,7 +182,7 @@ export const useTextAnalyzer = () => {
     const mode = item.mode || selectedMode;
     changeMode(mode);
     if (item.outputLang) changeLanguage(item.outputLang);
-    setInputText(item.inputText || '', mode === 'translate');
+    setInputText(item.inputText || '', mode === 'translate', undefined, { reset: true });
     setResult({ ...item, restored: true });
     // Для відновленого тексту позначки поставить активний рушій.
     if (item.assistantResult || item.aiAnalysis) setIsAssistantOpen(true);
@@ -205,8 +225,8 @@ export const useTextAnalyzer = () => {
     { id: documentId.current, revision: version }, text, matches
   ));
 
-  const recheck = () => {
-    setInputText(inputText);
+  const recheck = personal => {
+    setInputText(inputText, false, undefined, { reset: true, personal });
     setSpelling(null);
   };
 
@@ -218,17 +238,18 @@ export const useTextAnalyzer = () => {
       setIgnoredMistakes([]);
       recheck();
     },
-    edit: (...args) => {
-      const message = spell.edit(...args);
-      if (!message) recheck();
+    edit: (language, word, remove) => {
+      const message = spell.edit(language, word, remove);
+      if (!message) recheck({ language, key: wordKey(word.trim()) });
       return message;
     },
     retry: () => { spell.reset(); recheck(); },
   };
 
   const runBrowser = useCallback(async (text, version) => {
-    const data = await check({ id: documentId.current, revision: version }, text);
-    if (revision.current !== version) return;
+    const doc = { id: documentId.current, revision: version };
+    const data = await check(doc, text);
+    if (revision.current !== version || doc.id !== documentId.current) return;
     setMistakes(data.mistakes);
     setSpelling(data.spelling);
     return data;
@@ -439,24 +460,14 @@ export const useTextAnalyzer = () => {
     }
   };
 
-  const isCurrent = item => mistakes.some(m => m === item || m.related?.includes(item))
+  const isCurrent = item => liveMistakes.current === mistakes && item.documentId === documentId.current
+    && mistakes.some(m => m === item || m.related?.includes(item))
     && inputText.slice(item.start, item.end) === item.original;
 
-  const applyCorrection = (mistake, suggestion, offered) => {
+  const applyCorrection = (mistake, suggestion, offered, replace) => {
     if (!isCurrent(mistake) || !offered.includes(suggestion)) return;
-    const { start, end, offset, length } = mistake;
-    const replacement = normalize(suggestion);
     setPrevious({ text: inputText, importInfo });
-    setInputText(inputText.slice(0, start) + replacement + inputText.slice(end), false, start + replacement.length);
-
-    // До наступної локальної перевірки залишаємо лише неперетнуті позначки.
-    const delta = Array.from(replacement).length - length;
-    setMistakes(foundMistakes.flatMap(m => {
-      if (!Number.isInteger(m?.offset) || !Number.isInteger(m.length) || m.offset < 0 || m.length <= 0) return [];
-      if (m.offset + m.length <= offset) return [{ ...m, revision: revision.current }];
-      if (m.offset >= offset + length) return [{ ...m, revision: revision.current, offset: m.offset + delta }];
-      return [];
-    }));
+    replace(mistake.start, mistake.end, normalize(suggestion));
   };
 
   const dismissMistake = (mistake, all) => {

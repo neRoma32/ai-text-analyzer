@@ -1,3 +1,5 @@
+import { changedSpan } from '../spelling/edits.js'
+
 // API рахує кодові точки, а slice та selectionStart у DOM — одиниці UTF-16.
 export function editorMistakes(text, matches, ignored) {
   if (!matches?.length) return []
@@ -29,14 +31,7 @@ export function editorMistakes(text, matches, ignored) {
 export function moveIgnored(items, before, after, caret) {
   if (!after.trim()) return []
   if (!items.length || before === after) return items
-  const delta = after.length - before.length
-  let left = 0
-  const limit = caret ?? after.length
-  while (left < limit && left < before.length && before[left] === after[left]) left++
-  let right = before.length
-  const suffixStart = caret ?? left
-  while (right > 0 && right + delta > suffixStart && before[right - 1] === after[right + delta - 1]) right--
-  left = Math.min(left, right)
+  const { left, right, delta } = changedSpan(before, after, caret)
   return items.flatMap(item => {
     if (item.all || item.end <= left) return [item]
     if (item.start < right) return []

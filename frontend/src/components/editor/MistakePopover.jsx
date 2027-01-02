@@ -30,10 +30,11 @@ export function MistakePopover({ active, onEnter, onLeave, onClose, onApply, onI
     const top = below + height <= window.innerHeight - 8 ? below : rect.top - height - 6;
     element.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
     element.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
-    if (keyboard && !element.contains(document.activeElement)) {
-      element.querySelector('select,button').focus({ preventScroll: true });
-    }
-  }, [keyboard, rect, mistake, answer]);
+  }, [rect, mistake, answer]);
+
+  useLayoutEffect(() => {
+    if (keyboard) panel.current.querySelector('select,button').focus({ preventScroll: true });
+  }, [keyboard]);
 
   return createPortal(
     <div ref={panel} role="dialog" aria-label="Виправлення"
@@ -53,7 +54,7 @@ export function MistakePopover({ active, onEnter, onLeave, onClose, onApply, onI
       <div className="flex flex-col gap-1 my-2">
         <p className="text-sm">{mistake.message}</p>
         {suggestions.map((suggestion, index) => (
-          <button key={index} onClick={() => onApply(mistake, suggestion, suggestions)}
+          <button key={JSON.stringify([choice, suggestion, index])} onClick={() => onApply(mistake, suggestion, suggestions)}
             className="text-left px-2 py-1.5 rounded-lg text-accent-600 dark:text-blue-300 font-semibold hover:bg-surfaceHover break-words">
             {suggestion === '' ? '[Видалити зайве]' : suggestion === ' ' ? '[Замінити на пробіл]' : suggestion}
           </button>

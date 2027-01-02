@@ -121,6 +121,8 @@
     text-indent: 0px !important;
     text-shadow: none !important;
     text-align: start !important;
+    /* A mark boundary must not change kerning with the next punctuation. */
+    font-kerning: none !important;
     text-rendering: geometricPrecision !important;
     -webkit-font-smoothing: antialiased !important;
     -moz-osx-font-smoothing: grayscale !important;

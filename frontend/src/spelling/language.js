@@ -37,8 +37,8 @@ export function scan(text) {
   const mask = value => '\u0000'.repeat(value.length)
   const plain = text
     .replace(/\x60{3}[\s\S]*?\x60{3}|\x60[^\n\x60]+\x60|^(?:\s*(?:const|let|var|def|import|function|return)\s+|.*(?:=>|===)).*$/gm, mask)
-    .replace(/(?:https?:\/\/|www\.)[^\s]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[a-z0-9-]+\.)+(?:com|net|org|ua|io|dev|edu)\b(?:\/\S*)?/gi, mask)
-    .replace(/\b\w+(?:\.\w+)*\([^()\n]*\)|(?:\p{Lu}\.){2,}|(?:e\.g\.|i\.e\.)/gu, mask)
+    .replace(/(?:https?:\/\/|www\.)[^\s]+|(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?<![a-z0-9-])(?<![a-z0-9-]\.)(?:[a-z0-9-]+\.)+(?:com|net|org|ua|io|dev|edu)\b(?:\/\S*)?/gi, mask)
+    .replace(/(?<!\w\.)\b\w+(?:\.\w+)*\([^()\n]*\)|(?:\p{Lu}\.){2,}|(?:e\.g\.|i\.e\.)/gu, mask)
   const positions = [0]
   let cp = 0
   for (const char of text) {
