@@ -392,3 +392,5 @@ module.exports = async ({ page, post, sample, stable }) => {
   assert.equal(await editor.inputValue(), emoji.replace(typo, 'помилка'))
   await stable('final correction', fast)
 }
+
+module.exports.geometry = geometry

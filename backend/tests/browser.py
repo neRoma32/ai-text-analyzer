@@ -22,6 +22,10 @@ def run(local):
     from app.services.ai_service import ai_service
 
     scenario = Path(__file__).with_suffix(".cjs").resolve()
+    port = 8000
+    if os.getenv("P21_FRAMES"):
+        scenario = scenario.with_name("stability.cjs")
+        port = int(os.getenv("P21_API_PORT", "8000"))
     with TemporaryDirectory() as folder, chdir(folder):
         assert ai_service.use_mock == (not local)
         assert ai_service.provider.client is None and ai_service.restriction == "disabled"
@@ -40,14 +44,14 @@ def run(local):
             os.environ["PATH"] = ""
             os.environ.pop("JAVA_HOME", None)
             assert not shutil.which("java")
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000, access_log=False))
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, access_log=False))
         thread = threading.Thread(target=server.run)
         thread.start()
         try:
             deadline = time.monotonic() + 15
             while not server.started:
                 if not thread.is_alive() or time.monotonic() > deadline:
-                    raise RuntimeError("Test backend did not start on port 8000")
+                    raise RuntimeError(f"Test backend did not start on port {port}")
                 time.sleep(0.05)
             subprocess.run([node, str(scenario)], env=node_env, check=True)
         finally:
